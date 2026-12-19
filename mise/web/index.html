@@ -9,129 +9,76 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="bar">
-  <button class="wordmark" id="go-home" type="button" aria-label="Mise, back to start">Mise</button>
-  <p class="bar-path" id="bar-path" hidden></p>
-  <nav class="bar-actions">
-    <button type="button" class="ghost" id="rescan" hidden>Scan again</button>
-    <button type="button" class="ghost" id="open-history">History</button>
-    <button type="button" class="ghost icon" id="theme" aria-label="Switch light or dark theme" title="Switch theme">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
-    </button>
-  </nav>
-</header>
-
-<main id="app">
-  <!-- start -->
-  <section class="view" id="view-home" aria-labelledby="home-title">
-    <div class="home">
-      <h1 id="home-title">Put a folder in order.</h1>
-      <p class="lede">Mise looks inside your files, suggests a place for each one, and moves nothing until you say so.</p>
-
-      <form class="picker" id="scan-form">
-        <label for="root" class="sr-only">Folder to tidy</label>
-        <input id="root" name="root" type="text" spellcheck="false" autocomplete="off" placeholder="Paste a folder path, or pick one below">
-        <button type="button" class="ghost" id="browse">Browse</button>
-        <button type="submit" class="primary" id="scan">Scan folder</button>
-      </form>
-      <label class="check"><input type="checkbox" id="use-ai" checked> Look inside images and documents (uses the AI models on this computer)</label>
-
-      <div class="places" id="places" aria-label="Common folders"></div>
-
-      <div class="home-cols">
-        <section aria-labelledby="recent-title">
-          <h2 id="recent-title">Recent folders</h2>
-          <ul class="plain" id="recent"><li class="muted">Folders you scan will show up here.</li></ul>
-        </section>
-        <section aria-labelledby="promise-title">
-          <h2 id="promise-title">What Mise will never do</h2>
-          <ul class="promises">
-            <li>Delete a file. Duplicates go to a <em>_Duplicates</em> drawer for you to check.</li>
-            <li>Overwrite a file. Clashing names get a number.</li>
-            <li>Send anything anywhere. The AI runs on this computer.</li>
-            <li>Move a file you didn't approve. Every run can be undone from History.</li>
-          </ul>
-          <p class="memory" id="memory"></p>
-        </section>
+<div class="shell">
+  <aside class="side" aria-label="Folders">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#folder"/></svg>
+      <span>Mise</span>
+    </div>
+    <nav>
+      <ul class="folders" id="folders"></ul>
+      <button type="button" class="side-add" id="add-folder">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>Add a folder
+      </button>
+    </nav>
+    <div class="side-foot">
+      <p class="side-status" id="side-status" aria-live="polite"></p>
+      <button type="button" class="side-link" id="tidy-all" hidden></button>
+      <div class="side-row">
+        <button type="button" class="side-link" id="open-history">History</button>
+        <button type="button" class="side-icon" id="theme" aria-label="Switch light or dark theme" title="Switch theme">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
+        </button>
       </div>
     </div>
-  </section>
+  </aside>
 
-  <!-- scanning -->
-  <section class="view" id="view-scan" hidden aria-live="polite">
-    <div class="scan">
-      <p class="scan-folder" id="scan-folder"></p>
-      <h1 class="scan-stage" id="scan-stage">Starting</h1>
-      <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="meter"><span id="meter-fill"></span></div>
-      <p class="scan-count" id="scan-count"></p>
-      <p class="muted">The first scan loads the AI models, which takes a few seconds. Nothing is moved while scanning.</p>
-    </div>
-  </section>
-
-  <!-- review -->
-  <section class="view" id="view-review" hidden>
-    <div class="review">
-      <aside class="rail" aria-label="Drawers">
-        <h2 class="rail-title">Drawers</h2>
-        <p class="rail-hint">Drag a file onto a drawer to move it there.</p>
-        <ul class="drawers" id="drawers"></ul>
-      </aside>
-      <div class="board">
-        <div class="filters" role="toolbar" aria-label="Show">
-          <div class="seg" id="filters"></div>
-          <input type="search" id="search" placeholder="Find a file" aria-label="Find a file">
-        </div>
-        <p class="board-note" id="board-note" hidden></p>
-        <ul class="tiles" id="tiles" aria-label="Files"></ul>
-        <p class="empty" id="empty" hidden>No files match. Clear the search or pick another filter.</p>
+  <main class="main" id="main" tabindex="-1">
+    <header class="head" id="head" hidden>
+      <div class="head-text">
+        <h1 id="title"></h1>
+        <p class="meta" id="meta"></p>
       </div>
-    </div>
-    <footer class="commit">
-      <p id="summary"></p>
-      <div class="commit-actions">
-        <button type="button" class="ghost" id="skip-unsure">Leave unsure files where they are</button>
-        <button type="button" class="primary" id="apply">Put files away</button>
+      <div class="head-actions">
+        <label class="switch" title="Put new files away by themselves. Only files Mise is sure about; the rest wait for you. Every run can be undone.">
+          <input type="checkbox" role="switch" id="pilot"><span class="track" aria-hidden="true"></span><span>Autopilot</span>
+        </label>
+        <button type="button" class="btn ghost" id="reveal">Show in Explorer</button>
+        <button type="button" class="btn primary" id="tidy" hidden>Tidy</button>
       </div>
-    </footer>
-  </section>
-
-  <!-- done -->
-  <section class="view" id="view-done" hidden aria-live="polite">
-    <div class="done">
-      <h1 id="done-title"></h1>
-      <p class="lede" id="done-detail"></p>
-      <p class="learned" id="done-learned" hidden></p>
-      <div class="done-actions">
-        <button type="button" class="primary" id="open-folder">Open the folder</button>
-        <button type="button" class="ghost" id="undo-run">Undo this run</button>
-        <button type="button" class="ghost" id="another">Tidy another folder</button>
-      </div>
-    </div>
-  </section>
-</main>
-
-<!-- drawer menu (one, positioned next to the tile that opened it) -->
-<div class="menu" id="menu" role="dialog" aria-label="Choose a drawer" hidden>
-  <ul id="menu-list" role="listbox" aria-label="Drawers"></ul>
-  <form id="menu-new" class="menu-new">
-    <label for="menu-new-name" class="sr-only">Find or make a drawer</label>
-    <input id="menu-new-name" placeholder="Find or make a drawer" autocomplete="off">
-    <button class="primary small" type="submit" id="menu-new-btn">Make</button>
-  </form>
-  <button type="button" class="menu-leave" id="menu-leave">Leave this file where it is</button>
+    </header>
+    <div class="body" id="body"></div>
+  </main>
 </div>
 
-<!-- folder browser -->
-<dialog id="browser" aria-labelledby="browser-title">
+<!-- edit a file: rename, move, leave -->
+<div class="pop" id="pop" role="dialog" aria-label="Change where this file goes" hidden>
+  <label class="pop-label" for="pop-name">Name</label>
+  <input id="pop-name" autocomplete="off" spellcheck="false">
+  <label class="pop-label" for="pop-find">Drawer</label>
+  <input id="pop-find" autocomplete="off" placeholder="Find or make a drawer">
+  <ul id="pop-list" role="listbox" aria-label="Drawers"></ul>
+  <button type="button" class="pop-leave" id="pop-leave">Leave this file where it is</button>
+</div>
+
+<!-- add a folder -->
+<dialog id="adder" aria-labelledby="adder-title">
   <form method="dialog" class="dlg">
-    <h2 id="browser-title">Pick a folder</h2>
+    <h2 id="adder-title">Add a folder</h2>
+    <p class="dlg-sub">Mise looks at it now and keeps watching for new files.</p>
+    <div class="places" id="places"></div>
+    <div class="paste">
+      <label for="paste-path" class="sr-only">Folder path</label>
+      <input id="paste-path" placeholder="Paste a folder path" spellcheck="false" autocomplete="off">
+      <button type="button" class="btn primary" id="paste-go">Add</button>
+    </div>
     <p class="crumb" id="browser-path"></p>
-    <ul class="plain dirlist" id="browser-list"></ul>
+    <ul class="dirlist" id="browser-list"></ul>
     <div class="dlg-actions">
-      <button type="button" class="ghost" id="browser-up">Up one level</button>
+      <button type="button" class="btn ghost" id="browser-up">Up one level</button>
       <span class="grow"></span>
-      <button value="cancel" class="ghost">Cancel</button>
-      <button type="button" class="primary" id="browser-use">Use this folder</button>
+      <button value="cancel" class="btn ghost">Cancel</button>
+      <button type="button" class="btn primary" id="browser-use">Add this folder</button>
     </div>
   </form>
 </dialog>
@@ -140,13 +87,20 @@
 <dialog id="history" aria-labelledby="history-title">
   <form method="dialog" class="dlg">
     <h2 id="history-title">History</h2>
-    <p class="muted">Every run Mise has made. Undo puts each file back exactly where it was.</p>
-    <ul class="plain runs" id="history-list"></ul>
-    <div class="dlg-actions"><span class="grow"></span><button value="close" class="ghost">Close</button></div>
+    <p class="dlg-sub">Everything Mise has put away, by you or on autopilot. Undo puts each file back exactly where it was.</p>
+    <ul class="runs" id="history-list"></ul>
+    <div class="dlg-actions"><span class="grow"></span><button value="close" class="btn ghost">Done</button></div>
   </form>
 </dialog>
 
-<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<svg width="0" height="0" class="defs" aria-hidden="true">
+  <symbol id="folder" viewBox="0 0 32 32">
+    <path class="f-back" d="M3 8.5A2.5 2.5 0 0 1 5.5 6h6.4c.7 0 1.3.3 1.8.8L15.5 9H26.5A2.5 2.5 0 0 1 29 11.5V24a2.5 2.5 0 0 1-2.5 2.5h-21A2.5 2.5 0 0 1 3 24z"/>
+    <path class="f-front" d="M3 13.5A2.5 2.5 0 0 1 5.5 11h21a2.5 2.5 0 0 1 2.5 2.5V24a2.5 2.5 0 0 1-2.5 2.5h-21A2.5 2.5 0 0 1 3 24z"/>
+  </symbol>
+</svg>
 <script src="app.js"></script>
 </body>
 </html>

@@ -15,7 +15,7 @@ def read_json(path):
         return json.load(f)
 
 
-MISE_HOME = os.path.join(os.path.expanduser("~"), ".mise")
+MISE_HOME = os.environ.get("MISE_HOME") or os.path.join(os.path.expanduser("~"), ".mise")
 try:   # optional ~/.mise/config.json: {"hf_home": "D:/models"} to keep the ~700 MB of models off drive C:
     _cfg = read_json(os.path.join(MISE_HOME, "config.json"))
     if _cfg.get("hf_home"):
@@ -166,7 +166,8 @@ def classify_images(embs):
         probs = torch.softmax(100 * cat_emb @ e, 0)
         top = int(probs.argmax())
         subj = SUBJECTS[int((subj_emb @ e).argmax())]
-        res.append({"cat": cats[top], "conf": float(probs[top]), "subject": subj})
+        alts = [cats[int(i)] for i in probs.argsort(descending=True)[:4]]
+        res.append({"cat": cats[top], "conf": float(probs[top]), "subject": subj, "alts": alts})
     return res
 
 
@@ -215,7 +216,8 @@ def doc_infos(paths, progress=None):
         sims = cat_emb @ e
         probs = torch.softmax(sims * 20, 0)
         top = int(probs.argmax())
-        res.append({"cat": cats[top], "conf": float(probs[top]), "title": title_of(meta, text)})
+        alts = [cats[int(i)] for i in probs.argsort(descending=True)[:4]]
+        res.append({"cat": cats[top], "conf": float(probs[top]), "title": title_of(meta, text), "alts": alts})
         embs.append(e.cpu())
     return res, embs
 

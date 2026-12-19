@@ -15,7 +15,7 @@ import struct
 import time
 from collections import defaultdict
 
-HOME = os.path.join(os.path.expanduser("~"), ".mise")
+HOME = os.environ.get("MISE_HOME") or os.path.join(os.path.expanduser("~"), ".mise")
 HISTORY = os.path.join(HOME, "history")
 
 TYPES = {
@@ -38,6 +38,7 @@ TYPES = {
 }
 EXT = {e: cat for cat, es in TYPES.items() for e in es.split()}
 SKIP = {"desktop.ini", "thumbs.db", ".ds_store"}
+PARTIAL = (".crdownload", ".part", ".partial", ".download", ".opdownload", ".tmp", ".!ut")   # downloads still arriving
 SOURCES = {".psd", ".psb", ".aep", ".aet", ".prproj", ".ai", ".blend", ".fig", ".xd"}
 DUPLICATES = "_Duplicates"
 SCREEN_SIZES = {(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 720), (1600, 900), (1440, 900),
@@ -159,6 +160,12 @@ def copyish(name):
     return bool(re.search(r"(\(\d+\)|\bcopy\b|\bcopi\b|-\s*kopie)", os.path.splitext(name)[0], re.I))
 
 
+def loose(name):
+    """a file Mise should consider: not system, hidden, an Office lock file or a download still in progress"""
+    low = name.lower()
+    return low not in SKIP and not name.startswith(("~$", ".")) and not low.endswith(PARTIAL)
+
+
 def base_stem(name):
     return re.sub(r"\s*\(\d+\)$", "", os.path.splitext(name)[0]).strip()
 
@@ -170,7 +177,7 @@ def make_plan(root, progress=None, use_ai=True):
     if not os.path.isdir(root):
         raise SortError(f"{root} isn't a folder")
     say = progress or (lambda stage, done=0, total=0: None)
-    files = sorted((e for e in os.scandir(root) if e.is_file() and e.name.lower() not in SKIP and not e.name.startswith(("~$", "."))),
+    files = sorted((e for e in os.scandir(root) if e.is_file() and loose(e.name)),
                    key=lambda e: e.name.lower())
     say("Reading files", 0, len(files))
     by_size = defaultdict(list)
@@ -272,6 +279,7 @@ def add_ai(root, moves, say):
             w = CAT_WORD.get(cat.split("/")[-1], "")
             retarget(root, moves, m, cat, ai.safe_name(f"{r['subject']} {w}".strip() if r["subject"] not in w else w))
             m["why"], m["kind"], m["emb"] = why, "image", [round(float(x), 5) for x in e]
+            m["alts"] = [c for c in r.get("alts", []) if c != m["dest"].rsplit("/", 1)[0]][:3]
     if docs:
         say("Reading documents", 0, len(docs))
         infos, embs = ai.doc_infos([os.path.join(root, m["src"]) for m in docs],
@@ -290,6 +298,7 @@ def add_ai(root, moves, say):
             m["unsure"] = cat == "Documents"
             retarget(root, moves, m, cat, ai.safe_name(r["title"]))
             m["why"], m["kind"], m["emb"] = why, "doc", [round(float(x), 5) for x in e]
+            m["alts"] = [c for c in r.get("alts", []) if c != m["dest"].rsplit("/", 1)[0]][:3]
 
 
 def retarget(root, moves, m, folder, label):
@@ -354,7 +363,7 @@ def validate(root, moves):
     return active
 
 
-def apply(root, moves):
+def apply(root, moves, auto=False):
     """move files as planned; all-or-nothing. Returns the history record."""
     root = os.path.abspath(root)
     active = validate(root, moves)
@@ -374,7 +383,7 @@ def apply(root, moves):
         _rollback(root, done, made)
         raise SortError(f"Stopped after {len(done)} moves ({e}). Everything was put back; nothing changed.") from e
     record = {"id": time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}", "root": root,
-              "when": time.time(), "done": done, "made": made, "undone": False}
+              "when": time.time(), "done": done, "made": made, "undone": False, "auto": auto}
     os.makedirs(HISTORY, exist_ok=True)
     with open(os.path.join(HISTORY, record["id"] + ".json"), "w", encoding="utf-8") as f:
         json.dump(record, f, indent=1)

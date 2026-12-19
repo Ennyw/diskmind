@@ -278,5 +278,27 @@ class Learning(Base):
         self.assertEqual([x["label"] for x in saved["image"]], ["Images/Photos"])
 
 
+class AutoScanRules(unittest.TestCase):
+    def test_half_downloaded_and_hidden_files_are_not_loose(self):
+        for name in ("movie.mp4.crdownload", "setup.exe.part", "a.tmp", "~$report.docx", ".DS_Store", "desktop.ini"):
+            self.assertFalse(core.loose(name), name)
+        for name in ("movie.mp4", "report.docx", "photo.jpg"):
+            self.assertTrue(core.loose(name), name)
+
+    def test_autopilot_runs_are_marked_in_history(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        root = os.path.join(tmp, "box")
+        os.makedirs(root)
+        with open(os.path.join(root, "notes.txt"), "w") as fh:
+            fh.write("hello")
+        with mock.patch.object(core, "HISTORY", os.path.join(tmp, "history")):
+            plan = core.make_plan(root, use_ai=False)
+            run = core.apply(root, plan["moves"], auto=True)
+            self.assertTrue(core.read_json(os.path.join(tmp, "history", run["id"] + ".json"))["auto"])
+            core.undo(run["id"])
+        self.assertTrue(os.path.exists(os.path.join(root, "notes.txt")))
+
+
 if __name__ == "__main__":
     unittest.main()

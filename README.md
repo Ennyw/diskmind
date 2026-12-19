@@ -1,22 +1,24 @@
 # Mise
 
-**Put a folder in order.** Mise looks inside your files with AI that runs on your own computer, suggests a place for each one, and moves nothing until you say so. Every run can be undone.
+**Your folders, tidy without thinking about it.** Mise watches Downloads and Desktop, looks inside every new file with AI that runs on your own computer, and works out where each one belongs. Click Tidy, or turn on Autopilot and never come back. Every run can be undone.
 
 The name comes from *mise en place*, the kitchen habit of having everything in its place before you start.
 
-![Reviewing a plan: every file shown with where it's going and why](docs/review.jpg)
+![Mise showing 27 loose files in Downloads flowing into 9 drawers, with one file that needs a decision](docs/flow.jpg)
 
 ## What it does
 
+- **Watches for you.** Mise keeps an eye on Downloads and Desktop (or any folder you add) and scans new files as they land. Half-finished downloads and hidden system files are ignored.
+- **Autopilot, if you want it.** Turn it on per folder and files Mise is sure about get put away by themselves, once they've sat untouched for 45 seconds. Files it isn't sure about wait for you. Each autopilot run shows up with an Undo button and in History.
 - **Reads images.** A local [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) model sorts pictures into screenshots, photos, logos, artwork, memes, thumbnails, product shots and photos of documents.
 - **Reads documents.** Text from PDFs, Word files and notes is matched with [MiniLM](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) to invoices, CVs, tickets, bank letters, school work, scripts and more.
 - **Fixes useless names.** `download (2).png` becomes `2026-12-14 website screenshot.png`, and `document (3).pdf` becomes `2026-12-05 Train ticket.pdf`. Good names are left alone.
 - **Keeps design projects together.** `logo.psd` and its exports `logo.png` and `logo.jpg.png` land in one project folder instead of being split by file type.
 - **Finds exact duplicates** by content, keeps the original, and sets the copies aside in a `_Duplicates` drawer for you to check. Nothing is deleted.
 - **Learns from you.** When you move a file to a different drawer before putting things away, Mise remembers and sorts similar files your way next time.
-- **Says when it isn't sure.** Low-confidence guesses are flagged *Not sure* and shown first, so you only review what needs it.
+- **Asks only when it has to.** Files it isn't sure about are listed under *Needs you*, each with its three best guesses as one-click buttons. They stay where they are until you choose.
 
-![Fixing a guess: pick or type a drawer, and Mise learns from it](docs/correct.jpg)
+![Drawers open to show each file, its new name and why it's going there](docs/drawers.jpg)
 
 ## What it will never do
 
@@ -24,7 +26,7 @@ The name comes from *mise en place*, the kitchen habit of having everything in i
 |---|---|
 | Delete anything | Duplicates go to a drawer you check yourself |
 | Overwrite anything | Clashing names get a number: `notes (2).txt` |
-| Move a file you didn't approve | You review the whole plan first, and can leave any file where it is |
+| Move a file you didn't approve | Nothing moves until you click Tidy, unless you turned Autopilot on for that folder. Even then, only files Mise is sure about move |
 | Leave a half-finished mess | If a move fails part-way, every move already made is reversed |
 | Act on stale information | If a file changed since the scan, Mise refuses and asks you to scan again |
 | Send your files anywhere | The models run locally; after the one-time model download it works offline |
@@ -42,17 +44,19 @@ pip install -r requirements.txt
 python -m mise
 ```
 
-Your browser opens Mise at `http://127.0.0.1:8765`. On Windows you can also double-click `Mise.bat`.
+Your browser opens Mise at `http://127.0.0.1:8765` and it starts looking through Downloads and Desktop straight away. Looking changes nothing. On Windows you can also double-click `Mise.bat`.
 
 The first scan downloads the two models (about 700 MB, once). To keep them off drive C:, create `~/.mise/config.json` containing `{"hf_home": "D:/models"}`. Without the AI packages installed, Mise still works and sorts by file type.
 
-**Try it on fake files first.** This makes a folder of 27 messy made-up files to experiment on:
+**Try it on fake files first.** This makes a folder of 27 messy made-up files to experiment on. Add it with *Add a folder*, and remove Downloads and Desktop with *Stop watching* if you only want to play:
 
 ```powershell
 python demo/make_demo.py "C:\Temp\Messy Downloads"
 ```
 
-![The start screen](docs/start.jpg)
+Folders to watch and autopilot settings live in `~/.mise/config.json`. Set the `MISE_HOME` environment variable to keep Mise's settings and history somewhere else.
+
+![A folder after tidying](docs/tidy.jpg)
 
 ### From the command line
 
@@ -88,7 +92,7 @@ Learning uses a small logistic-regression classifier over the model embeddings o
 mise/
   core.py      planning, safe apply, rollback, undo, history, learning (stdlib only)
   ai.py        CLIP + MiniLM: image and document understanding, the learned classifier
-  server.py    local web app on 127.0.0.1 (stdlib http.server), per-launch access token
+  server.py    local web app on 127.0.0.1: folder watcher, scan queue, autopilot, per-launch access token
   web/         the interface: plain HTML, CSS and JavaScript, no build step, no CDN
 tests/         safety tests that need no AI models
 demo/          generator for a folder of fake messy files

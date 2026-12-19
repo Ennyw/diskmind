@@ -1,7 +1,11 @@
-"""Mise's local web app: a small HTTP server on 127.0.0.1 that serves the UI and a JSON API.
+"""Mise's local web app: watches your folders, scans them by itself, and serves the desk UI on 127.0.0.1.
 
 Only reachable from this computer. Every API call must carry the per-launch token embedded in the
 page, so other websites open in your browser can't talk to it.
+
+Autopilot (off by default, per folder): after a scan, files Mise is sure about are put away by
+themselves. Files it isn't sure about are left for you. Every autopilot run is in History and can
+be undone like any other.
 """
 import io
 import json
@@ -13,6 +17,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections import deque
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -22,31 +27,184 @@ from .core import read_json
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 TOKEN = secrets.token_urlsafe(24)
-RECENT = os.path.join(core.HOME, "recent.json")
+CONFIG = os.path.join(core.HOME, "config.json")
+WATCH_EVERY = 10          # seconds between checks for new files
+SETTLE = 8                # a folder must be quiet this long before it's rescanned
+AUTO_MIN_AGE = 45         # autopilot never moves a file younger than this (it may still be in use)
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".jpg_small", ".webp", ".gif", ".bmp", ".heic", ".tif", ".tiff", ".psd"}
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon"}
 
 
-class Job:
-    """the one scan that can run at a time, and the plan it produced"""
-    lock = threading.Lock()
-    state = {"status": "idle"}
-    plan = None
+# ---------------------------------------------------------------- settings
+def load_config():
+    try:
+        return read_json(CONFIG)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(cfg):
+    os.makedirs(core.HOME, exist_ok=True)
+    tmp = CONFIG + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=1)
+    os.replace(tmp, CONFIG)
+
+
+def norm(p):
+    return os.path.normcase(os.path.abspath(p))
+
+
+def known_places():
+    home = os.path.expanduser("~")
+    out = []
+    for name in ("Downloads", "Desktop", "Documents", "Pictures"):
+        for base in (home, os.path.join(home, "OneDrive")):
+            p = os.path.join(base, name)
+            if os.path.isdir(p):
+                out.append(p)
+                break
+    return out
+
+
+def watched():
+    cfg = load_config()
+    if "watch" not in cfg:              # first run: the two folders that collect the most mess
+        cfg["watch"] = [p for p in known_places() if os.path.basename(p) in ("Downloads", "Desktop")]
+        save_config(cfg)
+    return [p for p in cfg["watch"] if os.path.isdir(p)]
+
+
+def autopilot_on(path):
+    return norm(path) in {norm(p) for p in load_config().get("autopilot", [])}
+
+
+# ---------------------------------------------------------------- the desk: one entry per watched folder
+class Desk:
+    lock = threading.RLock()
+    apply_lock = threading.Lock()
+    folders = {}            # norm(path) -> dict
+    queue = deque()
+    wake = threading.Condition()
+    events = []             # autopilot runs, newest last
     thumbs = {}
 
 
-def run_scan(root, use_ai):
-    def progress(stage, done=0, total=0):
-        Job.state.update(stage=stage, done=done, total=total)
+def folder(path):
+    k = norm(path)
+    with Desk.lock:
+        if k not in Desk.folders:
+            Desk.folders[k] = {"path": os.path.abspath(path), "name": os.path.basename(os.path.abspath(path)) or path,
+                               "status": "waiting", "plan": None, "sig": None, "scanned": None}
+        return Desk.folders[k]
+
+
+def signature(path):
     try:
-        plan = core.make_plan(root, progress=progress, use_ai=use_ai)
-        Job.plan, Job.thumbs = plan, {}
-        remember_recent(root)
-        Job.state = {"status": "ready", "root": plan["root"]}
+        return frozenset((e.name, e.stat().st_size, int(e.stat().st_mtime)) for e in os.scandir(path)
+                         if e.is_file() and core.loose(e.name))
+    except OSError:
+        return frozenset()
+
+
+def enqueue(path, front=False):
+    with Desk.wake:
+        k = norm(path)
+        queued = [p for p in Desk.queue if norm(p) == k]
+        if queued and front:
+            Desk.queue.remove(queued[0])
+            queued = []
+        if not queued:
+            (Desk.queue.appendleft if front else Desk.queue.append)(path)
+        f = folder(path)
+        if f["status"] != "scanning" and f["plan"] is None:
+            f["status"] = "queued"
+        Desk.wake.notify()
+
+
+def worker():
+    while True:
+        with Desk.wake:
+            while not Desk.queue:
+                Desk.wake.wait()
+            path = Desk.queue.popleft()
+        if not os.path.isdir(path):
+            continue
+        f = folder(path)
+
+        def progress(stage, done=0, total=0):
+            f.update(stage=stage, done=done, total=total)
+        f.update(status="scanning", stage="Starting", done=0, total=0, error=None)
+        f["sig"] = signature(path)
+        try:
+            plan = core.make_plan(path, progress=progress, use_ai=True)
+            with Desk.lock:
+                f.update(plan=plan, status="ready" if plan["moves"] else "clean", scanned=time.time())
+            if autopilot_on(path) and plan["moves"]:
+                auto_put_away(f)
+        except Exception as e:            # keep watching other folders; say what happened
+            f.update(status="error", error=str(e))
+
+
+def auto_put_away(f):
+    now = time.time()
+    moves = [dict(m, skip=bool(m.get("unsure")) or now - m["mtime"] < AUTO_MIN_AGE) for m in f["plan"]["moves"]]
+    young = [m["mtime"] for m in moves if not m.get("unsure") and m["skip"]]
+    f["retry_at"] = min(young) + AUTO_MIN_AGE + 1 if young else None     # come back once they've settled
+    if all(m["skip"] for m in moves):
+        return
+    try:
+        with Desk.apply_lock:
+            record = core.apply(f["path"], moves, auto=True)
     except core.SortError as e:
-        Job.state = {"status": "error", "error": str(e)}
-    except Exception as e:  # keep the app alive and say what happened
-        Job.state = {"status": "error", "error": f"Scan failed: {e}"}
+        f["error"] = f"Autopilot stopped: {e}"
+        return
+    Desk.events.append({"id": record["id"], "auto": True, "root": f["path"], "name": f["name"],
+                        "files": len(record["done"]), "when": time.time()})
+    del Desk.events[:-20]
+    with Desk.lock:
+        f.update(plan=None, status="queued")
+    enqueue(f["path"], front=True)        # show what's left
+
+
+def watcher():
+    while True:
+        try:
+            for path in watched():
+                f = folder(path)
+                if f["status"] in ("scanning", "queued"):
+                    continue
+                sig = signature(path)
+                retry = f.get("retry_at") and time.time() >= f["retry_at"] and autopilot_on(path)
+                if retry:
+                    f["retry_at"] = None
+                    enqueue(path)
+                elif sig != f["sig"] or (f["plan"] is None and f["status"] not in ("clean", "error")):
+                    newest = max((m for _, _, m in sig), default=0)
+                    if time.time() - newest >= SETTLE:
+                        enqueue(path)
+        except Exception:
+            pass
+        time.sleep(WATCH_EVERY)
+
+
+def summary(f):
+    out = {k: f.get(k) for k in ("path", "name", "status", "stage", "done", "total", "error", "scanned")}
+    out["autopilot"] = autopilot_on(f["path"])
+    plan = f["plan"]
+    if plan:
+        ms = plan["moves"]
+        dups = [m for m in ms if m["dest"].startswith(core.DUPLICATES)]
+        sure = [m for m in ms if not m.get("unsure")]
+        pile = sorted(ms, key=lambda m: (os.path.splitext(m["src"])[1].lower() not in IMAGE_EXT, -m["mtime"]))[:9]
+        out.update(loose=len(ms), sure=len(sure), unsure=len(ms) - len(sure), dups=len(dups),
+                   dup_bytes=sum(m["size"] for m in dups),
+                   drawers=len({m["dest"].split("/")[0] for m in ms}),
+                   pile=[{"id": m["id"], "ext": os.path.splitext(m["src"])[1][1:].upper() or "FILE",
+                          "img": os.path.splitext(m["src"])[1].lower() in IMAGE_EXT} for m in pile],
+                   created=plan["created"])
+    return out
 
 
 def public_plan(plan):
@@ -54,37 +212,10 @@ def public_plan(plan):
     return {"root": plan["root"], "created": plan["created"], "moves": moves}
 
 
-def remember_recent(root):
-    rec = [r for r in load_recent() if os.path.normcase(r) != os.path.normcase(root)]
-    os.makedirs(core.HOME, exist_ok=True)
-    with open(RECENT, "w", encoding="utf-8") as f:
-        json.dump([root] + rec[:7], f)
-
-
-def load_recent():
-    try:
-        return [r for r in read_json(RECENT) if os.path.isdir(r)]
-    except (OSError, ValueError):
-        return []
-
-
-def loose_count(path):
-    try:
-        return sum(1 for e in os.scandir(path) if e.is_file() and e.name.lower() not in core.SKIP)
-    except OSError:
-        return None
-
-
-def quick_places():
-    home = os.path.expanduser("~")
-    out = []
-    for name in ("Downloads", "Desktop", "Documents", "Pictures"):
-        for base in (home, os.path.join(home, "OneDrive")):
-            p = os.path.join(base, name)
-            if os.path.isdir(p):
-                out.append({"name": name, "path": p, "loose": loose_count(p)})
-                break
-    return out
+def run_summary(r):
+    return {"id": r["id"], "root": r["root"], "name": os.path.basename(r["root"]), "when": r["when"],
+            "files": len(r["done"]), "folders": sorted({d["dest"].split("/")[0] for d in r["done"]}),
+            "undone": r.get("undone", False), "auto": r.get("auto", False)}
 
 
 def memory_stats():
@@ -109,33 +240,37 @@ def browse(path):
     dirs = []
     try:
         for e in sorted(os.scandir(path), key=lambda e: e.name.lower()):
-            if e.is_dir() and not e.name.startswith((".", "$")) and e.name.lower() not in ("system volume information",):
+            if e.is_dir() and not e.name.startswith((".", "$")) and e.name.lower() != "system volume information":
                 dirs.append({"name": e.name, "path": e.path})
     except OSError as err:
         return {"path": path, "parent": os.path.dirname(path), "dirs": [], "error": str(err)}
     parent = os.path.dirname(path)
-    return {"path": path, "parent": parent if parent != path else "", "dirs": dirs, "loose": loose_count(path)}
+    return {"path": path, "parent": parent if parent != path else "", "dirs": dirs, "loose": len(signature(path))}
 
 
-def thumbnail(i):
-    if i in Job.thumbs:
-        return Job.thumbs[i]
-    m = Job.plan["moves"][i]
+def thumbnail(root, i):
+    f = Desk.folders.get(norm(root))
+    if not f or not f["plan"]:
+        return None
+    key = (norm(root), f["plan"]["created"], i)
+    if key in Desk.thumbs:
+        return Desk.thumbs[key]
     data = None
     try:
+        m = f["plan"]["moves"][i]
         from PIL import Image
         try:
             import pillow_heif
             pillow_heif.register_heif_opener()
         except ImportError:
             pass
-        with Image.open(os.path.join(Job.plan["root"], m["src"])) as src:
+        with Image.open(os.path.join(f["path"], m["src"])) as src:
             src.seek(0)
-            src.thumbnail((320, 320))
+            src.thumbnail((360, 360))
             im = src.copy()
         if im.mode in ("RGBA", "LA", "P"):
-            bg = Image.new("RGB", im.size, (255, 255, 255))
             im = im.convert("RGBA")
+            bg = Image.new("RGB", im.size, (255, 255, 255))
             bg.paste(im, mask=im.split()[-1])
             im = bg
         buf = io.BytesIO()
@@ -143,10 +278,26 @@ def thumbnail(i):
         data = buf.getvalue()
     except Exception:
         data = None
-    Job.thumbs[i] = data
+    if len(Desk.thumbs) > 2000:
+        Desk.thumbs.clear()
+    Desk.thumbs[key] = data
     return data
 
 
+def edited_moves(plan, edits, only_sure=False):
+    edits = {int(e["id"]): e for e in edits or []}
+    out = []
+    for m in plan["moves"]:
+        e = edits.get(m["id"], {})
+        m2 = dict(m)
+        if "dest" in e:
+            m2["dest"] = str(e["dest"])
+        m2["skip"] = bool(e.get("skip", only_sure and m.get("unsure")))
+        out.append(m2)
+    return out
+
+
+# ---------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
     server_version = "Mise"
 
@@ -178,11 +329,11 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if not u.path.startswith("/api/"):
             return self.static(u.path)
-        if u.path == "/api/thumb":           # <img> tags can't send headers: token goes in the query
-            if q.get("t") != TOKEN or Job.plan is None:
+        if u.path == "/api/thumb":           # <img> tags can't send headers: the token goes in the query
+            if q.get("t") != TOKEN:
                 return self.fail("not allowed", 403)
             try:
-                data = thumbnail(int(q.get("i", -1)))
+                data = thumbnail(q.get("root", ""), int(q.get("i", -1)))
             except (ValueError, IndexError):
                 data = None
             if not data:
@@ -198,16 +349,25 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self.authorised():
             return self.fail("not allowed", 403)
-        if u.path == "/api/home":
-            return self.send_json({"places": quick_places(), "recent": load_recent(), "memory": memory_stats(),
-                                   "history": [summary(r) for r in core.history()[:12]]})
+        if u.path == "/api/desk":
+            paths = watched()
+            since = float(q.get("since", 0) or 0)
+            with Desk.lock:
+                folders = [summary(folder(p)) for p in paths]
+            mine = {norm(x) for x in paths}
+            places = [{"name": os.path.basename(p), "path": p} for p in known_places() if norm(p) not in mine]
+            return self.send_json({"folders": folders, "places": places, "memory": memory_stats(),
+                                   "events": [e for e in Desk.events if e["when"] > since], "now": time.time(),
+                                   "busy": any(f["status"] in ("scanning", "queued") for f in folders)})
+        if u.path == "/api/plan":
+            f = Desk.folders.get(norm(q.get("root", "")))
+            if not f or not f["plan"]:
+                return self.fail("Mise hasn't looked at that folder yet.", 404)
+            return self.send_json(public_plan(f["plan"]))
+        if u.path == "/api/history":
+            return self.send_json({"runs": [run_summary(r) for r in core.history()[:30]]})
         if u.path == "/api/browse":
             return self.send_json(browse(q.get("path", "")))
-        if u.path == "/api/status":
-            out = dict(Job.state)
-            if out.get("status") == "ready" and Job.plan:
-                out["plan"] = public_plan(Job.plan)
-            return self.send_json(out)
         self.fail("unknown endpoint", 404)
 
     def do_POST(self):
@@ -218,56 +378,94 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.fail("bad request")
         path = urlparse(self.path).path
-        if path == "/api/scan":
-            root = os.path.abspath(str(data.get("root", "")).strip().strip('"'))
+        raw = str(data.get("root") or "").strip().strip('"')
+        root = os.path.abspath(raw) if raw else ""
+
+        if path == "/api/watch":
             if not os.path.isdir(root):
                 return self.fail("That folder doesn't exist. Check the path or pick one with Browse.")
-            with Job.lock:
-                if Job.state.get("status") == "scanning":
-                    return self.fail("A scan is already running.")
-                Job.state = {"status": "scanning", "root": root, "stage": "Starting", "done": 0, "total": 0}
-            threading.Thread(target=run_scan, args=(root, bool(data.get("ai", True))), daemon=True).start()
+            cfg = load_config()
+            cur = [p for p in cfg.get("watch", watched()) if norm(p) != norm(root)]
+            if data.get("on", True):
+                cur.append(root)
+                cfg["watch"] = cur
+                save_config(cfg)
+                enqueue(root, front=True)
+            else:
+                cfg["watch"] = cur
+                cfg["autopilot"] = [p for p in cfg.get("autopilot", []) if norm(p) != norm(root)]
+                save_config(cfg)
+                Desk.folders.pop(norm(root), None)
+            return self.send_json({"ok": True, "root": root})
+        if path == "/api/autopilot":
+            cfg = load_config()
+            ap = [p for p in cfg.get("autopilot", []) if norm(p) != norm(root)]
+            if data.get("on"):
+                ap.append(root)
+            cfg["autopilot"] = ap
+            save_config(cfg)
+            if data.get("on"):
+                f = folder(root)
+                with Desk.lock:
+                    f.update(plan=None)
+                enqueue(root, front=True)          # put away what it's already sure about, now
+            return self.send_json({"ok": True})
+        if path == "/api/scan":
+            if not os.path.isdir(root):
+                return self.fail("That folder doesn't exist.")
+            enqueue(root, front=True)
             return self.send_json({"ok": True})
         if path == "/api/apply":
-            if Job.plan is None:
-                return self.fail("Scan a folder first.")
-            edits = {int(e["id"]): e for e in data.get("moves", [])}
-            moves = []
-            for m in Job.plan["moves"]:
-                e = edits.get(m["id"], {})
-                m2 = dict(m)
-                if "dest" in e:
-                    m2["dest"] = str(e["dest"])
-                m2["skip"] = bool(e.get("skip", False))
-                moves.append(m2)
+            f = Desk.folders.get(norm(root))
+            if not f or not f["plan"]:
+                return self.fail("Mise hasn't looked at that folder yet.")
+            moves = edited_moves(f["plan"], data.get("moves"), only_sure=bool(data.get("only_sure")))
             try:
-                record = core.apply(Job.plan["root"], moves)
+                with Desk.apply_lock:
+                    record = core.apply(f["path"], moves)
             except core.SortError as e:
+                enqueue(f["path"], front=True)
                 return self.fail(str(e), 409)
             learned = 0
             try:
                 learned = core.learn_from(moves)
             except Exception:
                 pass
-            Job.plan, Job.state = None, {"status": "idle"}
-            return self.send_json({"ok": True, "run": summary(record), "learned": learned})
+            with Desk.lock:
+                f.update(plan=None, status="queued")
+            enqueue(f["path"], front=True)
+            return self.send_json({"ok": True, "run": run_summary(record), "learned": learned})
+        if path == "/api/apply-all":
+            runs, errors = [], []
+            for p in watched():
+                f = Desk.folders.get(norm(p))
+                if not f or not f["plan"] or all(m.get("unsure") for m in f["plan"]["moves"]):
+                    continue
+                try:
+                    with Desk.apply_lock:
+                        record = core.apply(f["path"], edited_moves(f["plan"], [], only_sure=True))
+                    runs.append(run_summary(record))
+                    with Desk.lock:
+                        f.update(plan=None, status="queued")
+                except core.SortError as e:
+                    errors.append(f"{f['name']}: {e}")
+                enqueue(f["path"], front=True)
+            return self.send_json({"ok": True, "runs": runs, "errors": errors})
         if path == "/api/undo":
             try:
                 res = core.undo(str(data.get("id", "")))
             except core.SortError as e:
                 return self.fail(str(e), 409)
+            if norm(res["root"]) in Desk.folders:
+                enqueue(res["root"], front=True)
             return self.send_json({"ok": True, **res})
         if path == "/api/open":
-            target = os.path.abspath(str(data.get("path", "")))
-            if not os.path.isdir(target):
+            if not os.path.isdir(root):
                 return self.fail("That folder no longer exists.")
             if os.name == "nt":
-                os.startfile(target)
+                os.startfile(root)
             else:
-                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", target])
-            return self.send_json({"ok": True})
-        if path == "/api/reset":
-            Job.plan, Job.state = None, {"status": "idle"}
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", root])
             return self.send_json({"ok": True})
         self.fail("unknown endpoint", 404)
 
@@ -293,12 +491,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def summary(r):
-    folders = sorted({d["dest"].split("/")[0] for d in r["done"]})
-    return {"id": r["id"], "root": r["root"], "when": r["when"], "files": len(r["done"]), "folders": folders,
-            "undone": r.get("undone", False)}
-
-
 def serve(port=8765, open_browser=True):
     for p in range(port, port + 20):
         try:
@@ -308,6 +500,8 @@ def serve(port=8765, open_browser=True):
             continue
     else:
         sys.exit("No free port found between 8765 and 8784.")
+    threading.Thread(target=worker, daemon=True, name="mise-worker").start()
+    threading.Thread(target=watcher, daemon=True, name="mise-watcher").start()
     url = f"http://127.0.0.1:{httpd.server_port}/"
     print(f"Mise is running at {url}  (Ctrl+C to stop)")
     if open_browser:
