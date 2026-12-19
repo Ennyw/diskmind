@@ -1,24 +1,31 @@
 """Record the Mise launch film to docs/Mise-launch.mp4, and a short preview GIF for the README.
 
-Uses only what is already on a Windows PC: Microsoft Edge renders docs/video/film.html headless and
-records it (canvas and Web Audio) with MediaRecorder; this script serves the page and saves the result.
+Uses only what is already on a Windows PC: Microsoft Edge opens docs/video/film.html headless, draws every
+frame at an exact time, encodes it with WebCodecs (H.264 video, AAC audio from an offline render of the score)
+and sends the samples here; mp4.py writes them into an MP4. No frames are dropped, however slow the PC.
 
-    python docs/video/record.py            # video and GIF (about two minutes)
+    python docs/video/record.py            # video and GIF (a few minutes)
     python docs/video/record.py --gif      # GIF only
 """
+import base64
 import http.server
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import struct
 import threading
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mp4  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOCS = os.path.dirname(HERE)
 EDGE = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]
-GIF = dict(start=19.6, end=27.0, fps=12, width=720)
+GIF = dict(start=19.8, end=26.8, fps=12, width=640)
 frames, done = {}, threading.Event()
 
 
@@ -31,18 +38,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
-        if self.path.startswith("/save"):
-            raw = os.path.join(tempfile.gettempdir(), "mise-film-raw.mp4")
-            with open(raw, "wb") as f:
-                f.write(body)
-            # browsers write fragmented MP4, which many players can't seek; rebuild it as a plain one
-            sys.path.insert(0, HERE)
-            from remux import remux
-            out = os.path.join(DOCS, "Mise-launch.mp4")
-            secs, counts = remux(raw, out)
-            os.remove(raw)
-            print(f"saved docs/Mise-launch.mp4 ({os.path.getsize(out) / 1e6:.1f} MB, {secs:.1f} s, "
-                  f"{counts[1] / secs:.0f} fps)")
+        if self.path.startswith("/encoded"):
+            n = struct.unpack(">I", body[:4])[0]
+            head = json.loads(body[4:4 + n])
+            data, pos, video, audio = body[4 + n:], 0, [], []
+            for size, _ in head["video"]:
+                video.append(data[pos:pos + size]); pos += size
+            for size in head["audio"]:
+                audio.append(data[pos:pos + size]); pos += size
+            if head["reordered"]:
+                print("the encoder reordered frames, which this writer doesn't support")
+            else:
+                head["keys"] = [k for _, k in head["video"]]
+                head["vdesc"] = base64.b64decode(head["vdesc"])
+                # AAC-LC, 48 kHz, stereo, if the encoder didn't say
+                head["adesc"] = base64.b64decode(head["adesc"]) if head["adesc"] else bytes([0x11, 0x90])
+                out = os.path.join(DOCS, "Mise-launch.mp4")
+                secs = mp4.write(out, head, video, audio)
+                print(f"saved docs/Mise-launch.mp4 ({os.path.getsize(out) / 1e6:.1f} MB, {secs:.1f} s, "
+                      f"{len(video)} frames at {head['fps']} fps)")
+            done.set()
+        elif self.path.startswith("/error"):
+            print("the film page failed:", body.decode(errors="replace"))
             done.set()
         elif self.path.startswith("/frame"):
             frames[int(self.path.split("=")[1])] = body
@@ -57,11 +74,11 @@ def run(query, timeout):
     profile = tempfile.mkdtemp(prefix="mise-film-")
     url = f"http://127.0.0.1:{srv.server_port}/video/film.html?{query}"
     proc = subprocess.Popen([edge, "--headless=new", f"--user-data-dir={profile}", "--window-size=1920,1080",
-                             "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling",
+                             "--disable-background-timer-throttling",
                              "--disable-renderer-backgrounding", "--disable-features=CalculateNativeWinOcclusion",
                              "--no-first-run", url])
     try:
-        if query == "record":
+        if query == "render":
             done.wait(timeout)
         else:
             import time
@@ -90,5 +107,5 @@ def make_gif():
 
 if __name__ == "__main__":
     if "--gif" not in sys.argv:
-        run("record", 120)
+        run("render", 900)
     make_gif()
