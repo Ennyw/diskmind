@@ -4,7 +4,7 @@
 
 The name comes from *mise en place*, the kitchen habit of having everything in its place before you start.
 
-![Mise showing 27 loose files in Downloads flowing into 9 drawers, with one file that needs a decision](docs/flow.jpg)
+![Mise in dark mode: 27 loose files in Downloads flowing into 9 drawers, the newest image, one file that needs a decision and the Autopilot switch](docs/flow.jpg)
 
 ## What it does
 
@@ -56,7 +56,7 @@ python demo/make_demo.py "C:\Temp\Messy Downloads"
 
 Folders to watch and autopilot settings live in `~/.mise/config.json`. Set the `MISE_HOME` environment variable to keep Mise's settings and history somewhere else.
 
-![A folder after tidying](docs/tidy.jpg)
+![A folder after tidying, in the light theme](docs/tidy.jpg)
 
 ### From the command line
 

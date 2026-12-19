@@ -72,7 +72,7 @@ const fail = (e) => toast(e.message, { error: true });
 
 // ---------------------------------------------------------------- theme
 function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.setItem("mise-theme", t); }
-setTheme(localStorage.getItem("mise-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+setTheme(localStorage.getItem("mise-theme") || "dark");
 $("theme").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 
 // ---------------------------------------------------------------- state
@@ -106,7 +106,7 @@ async function refresh() {
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 
-// ---------------------------------------------------------------- sidebar
+// ---------------------------------------------------------------- folder pills
 function renderSide() {
   const d = S.desk;
   const key = JSON.stringify([d.folders.map((f) => [f.path, f.name, f.status, f.loose, f.unsure, f.autopilot]), S.root]);
@@ -114,33 +114,19 @@ function renderSide() {
     $("folders").dataset.k = key;
     $("folders").replaceChildren(...d.folders.map((f) => {
       const busy = f.status === "scanning" || f.status === "queued" || f.status === "waiting";
-      const n = busy ? h("span", { class: "n" }, h("span", { class: "spin", "aria-label": "Looking" }))
-        : h("span", { class: "n" + (f.unsure ? " call" : "") }, f.autopilot ? h("span", { class: "auto", title: "Autopilot is on" }, "Auto") : null, f.loose ? String(f.loose) : null);
       return h("li", {}, h("button", {
-        type: "button", class: "fold", "aria-current": String(f.path === S.root), title: f.path,
+        type: "button", class: "pill", "aria-current": String(f.path === S.root), title: f.path + (f.autopilot ? "\nAutopilot is on" : ""),
         onclick: () => { if (f.path !== S.root && leaveOk()) select(f.path); },
-      }, folderIcon(), h("span", { class: "name" }, f.name), n));
+      }, folderIcon(), f.name,
+        busy ? h("span", { class: "spin", "aria-label": "Looking" }) : f.loose ? h("span", { class: "n" + (f.unsure ? " call" : "") }, f.loose) : null));
     }));
   }
   const scanning = d.folders.find((f) => f.status === "scanning");
   const pilots = d.folders.filter((f) => f.autopilot).length;
   $("side-status").textContent = scanning
-    ? `${scanning.name}: ${(scanning.stage || "looking").toLowerCase()}${scanning.total ? `, ${scanning.done} of ${scanning.total}` : ""}`
-    : d.folders.length ? `Watching ${plural(d.folders.length, "folder")}` + (pilots ? `, ${pilots} on autopilot` : "") : "";
-  const ready = d.folders.filter((f) => f.sure);
-  const sure = ready.reduce((a, f) => a + f.sure, 0);
-  $("tidy-all").hidden = ready.length < 2;
-  $("tidy-all").textContent = `Tidy all ${ready.length} folders (${sure})`;
+    ? `${scanning.name}: ${(scanning.stage || "looking").toLowerCase()}`
+    : d.folders.length ? `Watching ${plural(d.folders.length, "folder")}` + (pilots ? `, ${pilots} on Autopilot` : "") : "";
 }
-$("tidy-all").onclick = async () => {
-  try {
-    const r = await api("/api/apply-all", {});
-    const n = r.runs.reduce((a, x) => a + x.files, 0);
-    if (n) toast(`Tidied ${plural(n, "file")} in ${plural(r.runs.length, "folder")}.`, { action: { label: "Undo", run: () => undo(r.runs.map((x) => x.id)) }, ms: 14000 });
-    r.errors.forEach((e) => toast(e, { error: true }));
-  } catch (e) { fail(e); }
-  S.scanned = null; S.dirty = false; refresh();
-};
 
 const leaveOk = () => !S.dirty || confirm("Leave without tidying? The changes you made here will be lost.");
 function select(path, quiet = false) {
@@ -148,13 +134,13 @@ function select(path, quiet = false) {
   if (path) localStorage.setItem("mise-root", path);
   S.moves = null; S.scanned = null; S.dirty = false; S.open.clear();
   closePop();
-  if (!quiet) { renderSide(); syncMain(); $("main").scrollTop = 0; }
+  if (!quiet) { renderSide(); syncMain(); scrollTo(0, 0); }
 }
 
-// ---------------------------------------------------------------- main pane
+// ---------------------------------------------------------------- main
 async function syncMain() {
   const f = current();
-  if (!f) return renderEmpty();
+  if (!f) return renderWelcome();
   if (f.status === "ready" && f.scanned !== S.scanned && !S.dirty && !S.busy) {
     try {
       const plan = await api("/api/plan?root=" + encodeURIComponent(f.path));
@@ -165,80 +151,190 @@ async function syncMain() {
   } else if (f.status === "clean" && !S.dirty && !S.busy) {
     S.moves = []; S.scanned = f.scanned;
   }
-  renderMain();
+  // only rebuild when something visible changed, so clicks, focus and hover survive the polling
+  const key = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.error, f.autopilot, S.scanned, S.moves && S.moves.length,
+    S.desk.folders.map((x) => [x.path, x.loose])]);
+  if (key !== S.drawn) renderMain();
 }
 
-function renderHead(f) {
-  $("head").hidden = false;
-  $("title").textContent = f.name;
-  const pilot = $("pilot");
-  pilot.checked = !!f.autopilot;
-  pilot.onchange = () => setPilot(f, pilot.checked);
-  $("reveal").onclick = () => api("/api/open", { root: f.path }).catch(fail);
-  const meta = $("meta");
-  const moves = S.moves || [];
-  const moving = moves.filter((m) => !m.skip && !m.unsure);
-  const ask = moves.filter((m) => m.unsure && !m.skip);
-  const tidy = $("tidy");
-  if (S.moves && moves.length) {
-    const drawers = new Set(moving.map((m) => folderOf(m.dest).split("/")[0])).size;
-    meta.replaceChildren(`${plural(moves.length, "loose file")}, going into ${plural(drawers, "drawer")}.`,
-      ask.length ? " " : "", ask.length ? h("span", { class: "call" }, `${ask.length} ${ask.length === 1 ? "needs" : "need"} you.`) : "");
-    const clash = new Set(), seen = new Set();
-    for (const m of moving) { const k = m.dest.toLowerCase(); if (seen.has(k)) clash.add(k); seen.add(k); }
-    tidy.hidden = false;
-    tidy.disabled = !moving.length || clash.size > 0 || S.busy;
-    tidy.textContent = clash.size ? "Two files share a name" : moving.length ? `Tidy ${plural(moving.length, "file")}` : "Tidy";
-    tidy.title = ask.length ? `Files that need you stay put until you choose. Ctrl+Enter` : "Ctrl+Enter";
-  } else {
-    tidy.hidden = true;
-    meta.textContent = f.status === "error" ? f.error || "Mise couldn't read this folder." : f.path;
-  }
-}
+const icon = (d) => s("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" }, s("path", { d }));
+const ICON = {
+  ask: "M7.6 7.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.6v.4M10 14.6v.1",
+  name: "M4 15.5h3l8-8-3-3-8 8zM11 5.5l3 3",
+  auto: "M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M4.9 15.1l1.4-1.4M13.7 6.3l1.4-1.4M10 6.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z",
+  open: "M7 4.5h8.5V13M15.5 4.5 5 15",
+  next: "M7.5 4.5 13 10l-5.5 5.5",
+};
+const two = (n) => String(n).padStart(2, "0");
 
 function renderMain() {
   const f = current();
-  renderHead(f);
-  const body = $("body");
-  if (!S.moves) {               // first look at this folder
-    const n = f.total ? Math.round((f.done / f.total) * 100) : null;
-    body.replaceChildren(h("div", { class: "scan" },
-      h("h2", {}, f.status === "error" ? "Mise couldn't read this folder" : `Looking through ${f.name}`),
-      h("p", {}, f.status === "error" ? f.error : f.stage ? `${f.stage}${f.total ? `, ${f.done} of ${f.total}` : ""}.` : "Waiting for another folder to finish."),
-      f.status === "error" ? null : h("div", { class: "bar" + (n == null ? " loop" : "") }, h("span", { dataset: { w: n ?? "" } })),
-      h("div", { class: "ghost-rows" }, h("i"), h("i"), h("i"))));
-    const bar = body.querySelector(".bar span");
-    if (bar && n != null) bar.style.width = n + "%";
-    return;
+  if (!f) return renderWelcome();
+  S.drawn = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.error, f.autopilot, S.scanned, S.moves && S.moves.length,
+    S.desk.folders.map((x) => [x.path, x.loose])]);
+  const main = $("main");
+  if (!S.moves) return main.replaceChildren(scanningDesk(f));
+  if (!S.moves.length) return main.replaceChildren(cleanDesk(f));
+  const kids = [h("div", { class: "desk" }, leftCol(f), rightCol(f)), drawers(),
+    h("p", { class: "foot" },
+      h("span", {}, "Open a drawer to see its files. Click a file to rename it or send it elsewhere, or drag it onto another drawer."),
+      h("button", { type: "button", class: "link", onclick: () => watch(f.path, false) }, "Stop watching this folder"))];
+  main.replaceChildren(...kids.filter(Boolean));
+}
+
+function headline(a, b) { return h("h1", { class: "headline" }, h("span", {}, a), h("span", { class: "mute" }, b)); }
+
+function whereBtn(f) {
+  return h("button", { type: "button", class: "where", title: "Show in Explorer", onclick: () => api("/api/open", { root: f.path }).catch(fail) },
+    h("span", {}, f.path), icon(ICON.open));
+}
+
+function leftCol(f) {
+  const tops = topRows().filter((r) => r.kind === "drawer");
+  return h("div", { class: "left" },
+    headline("Every file", "in its place"),
+    featureTile(),
+    h("div", { class: "minis" }, tops.slice(0, 4).map((r) => {
+      const sub = r.subs.length > 1 ? `${r.subs.length} drawers` : r.subs[0].includes("/") ? leaf(r.subs[0]) : "One drawer";
+      return h("button", { type: "button", class: "tile mini", onclick: () => reveal(r) },
+        h("span", { class: "label" }, r.label),
+        h("span", { class: "corner" }, folderIcon()),
+        h("span", { class: "count thin" }, r.ms.length),
+        h("span", { class: "tag soft" }, sub));
+    })));
+}
+
+function featureTile() {
+  const byNew = [...S.moves].sort((a, b) => b.mtime - a.mtime);
+  const m = byNew.find((x) => IMG.test(extOf(x.src).slice(1).toUpperCase())) || byNew[0];
+  const isImg = IMG.test(extOf(m.src).slice(1).toUpperCase());
+  const ext = extOf(m.src).slice(1).toUpperCase() || "FILE";
+  const art = h("div", { class: "art" });
+  if (IMG.test(ext)) {
+    const img = h("img", { src: thumbUrl(S.root, m.id), alt: "", draggable: "false" });
+    img.onerror = () => img.replaceWith(h("span", { class: "ext" }, ext));
+    art.append(img);
+  } else art.append(h("span", { class: "ext" }, ext));
+  const t = new Date(m.mtime * 1000), today = new Date().toDateString() === t.toDateString();
+  const what = isImg ? "Newest image" : "Newest file";
+  const when = today ? `${what}, today` : `${what}, ` + t.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  return h("button", { type: "button", class: "tile feature", title: `${m.src}\n${m.why}`, onclick: (e) => openPop(m, e.currentTarget) },
+    art, h("div", { class: "shade" }),
+    h("div", { class: "over" },
+      h("span", { class: "label" }, when),
+      h("span", { class: "time thin" }, h("span", {}, two(t.getHours())), h("span", {}, two(t.getMinutes()))),
+      h("span", { class: "name" }, fileOf(m.dest)),
+      h("span", { class: "tag" }, m.unsure ? "Needs you" : m.skip ? "Staying put" : leaf(folderOf(m.dest)))));
+}
+
+function rightCol(f) {
+  const moving = S.moves.filter((m) => !m.skip && !m.unsure);
+  const ask = S.moves.filter((m) => m.unsure && !m.skip);
+  const drawersN = new Set(moving.map((m) => folderOf(m.dest).split("/")[0])).size;
+  const clash = new Set(), seen = new Set();
+  for (const m of moving) { const k = m.dest.toLowerCase(); if (seen.has(k)) clash.add(k); seen.add(k); }
+  const tidyBtn = h("button", {
+    type: "button", class: "btn primary big", id: "tidy", disabled: !moving.length || clash.size > 0 || S.busy ? true : null,
+    title: ask.length ? "Files that need you stay put until you choose. Ctrl+Enter" : "Ctrl+Enter", onclick: tidy,
+  }, clash.size ? "Two files share a name" : moving.length ? `Tidy ${plural(moving.length, "file")}` : "Tidy");
+  return h("div", { class: "right" },
+    h("div", { class: "r-head" }, whereBtn(f)),
+    h("div", { class: "big-row" },
+      h("p", { class: "bignum thin" }, S.moves.length, h("span", { class: "unit mute" }, S.moves.length === 1 ? "loose file" : "loose files")),
+      tidyBtn),
+    h("p", { class: "sub" }, `Going into ${plural(drawersN, "drawer")}.`, ask.length ? " " : "", ask.length ? h("span", { class: "call" }, `${ask.length} ${ask.length === 1 ? "needs" : "need"} you.`) : ""),
+    flow(),
+    h("div", { class: "duo" }, orangeTile(ask), pilotTile(f)));
+}
+
+function orangeTile(ask) {
+  if (ask.length) {
+    const m = ask[0];
+    const alts = [...new Set([...(m.alts || []), folderOf(m.proposed)])].filter((x) => !x.startsWith("_")).slice(0, 3);
+    return h("section", { class: "tile accent orange", id: "calls", "aria-label": "Needs you" },
+      h("span", { class: "label" }, ask.length > 1 ? `Needs you, 1 of ${ask.length}` : "Needs you"),
+      h("span", { class: "corner" }, icon(ICON.ask)),
+      h("div", { class: "file-line" }, thumb(m), h("b", { title: m.src }, fileOf(m.dest))),
+      h("p", { class: "why" }, m.why),
+      h("div", { class: "chip-row" },
+        alts.map((x) => h("button", { type: "button", class: "chip", title: pretty(x), onclick: () => setFolder(m, x) }, leaf(x))),
+        h("button", { type: "button", class: "chip quiet", onclick: (e) => openPop(m, e.currentTarget, true) }, "Elsewhere"),
+        h("button", { type: "button", class: "chip quiet", onclick: () => { m.skip = true; m.unsure = false; touched(); } }, "Leave it")));
   }
-  if (!S.moves.length) return renderTidy(f);
-  const kids = [flow(), calls(), drawers(), h("p", { class: "flow-cap" },
-    "Open a drawer to see its files. Click a file to rename it or send it somewhere else, or drag it onto another drawer. ",
-    h("button", { type: "button", class: "side-link", onclick: () => watch(f.path, false) }, "Stop watching this folder"))];
-  body.replaceChildren(...kids.filter(Boolean));
+  const renamed = S.moves.filter((m) => !m.skip && fileOf(m.dest) !== m.src && !m.dest.startsWith("_Duplicates/"));
+  if (renamed.length) {
+    const m = [...renamed].sort((a, b) => b.mtime - a.mtime)[0];
+    return h("button", { type: "button", class: "tile accent orange", title: "Click to change this name", onclick: (e) => openPop(m, e.currentTarget) },
+      h("span", { class: "label" }, "Clearer names"),
+      h("span", { class: "corner" }, icon(ICON.name)),
+      h("span", { class: "big thin" }, renamed.length),
+      h("p", { class: "note" }, `"${m.src}" becomes "${fileOf(m.dest)}"`));
+  }
+  return h("section", { class: "tile accent orange" },
+    h("span", { class: "label" }, "Nothing to ask"),
+    h("span", { class: "corner" }, icon(ICON.ask)),
+    h("span", { class: "big" }, "Mise is sure about every file"),
+    h("p", { class: "note" }, "Check the drawers below if you like, or just tidy."));
 }
 
-function renderTidy(f) {
-  const others = S.desk.folders.filter((x) => x.loose && x.path !== f.path);
-  $("body").replaceChildren(h("div", { class: "empty" },
-    h("div", { class: "empty-art" }, folderIcon("big"), h("div", { class: "tick" }, s("svg", { viewBox: "0 0 16 16" }, s("path", { d: "M3.5 8.5 6.5 11.5 12.5 4.5" })))),
-    h("h2", {}, `${f.name} is tidy`),
-    h("p", {}, f.autopilot
-      ? "Autopilot is on. New files that Mise is sure about get put away by themselves, and the rest show up here."
-      : "Mise keeps watching. New files show up here the moment they land. Turn on Autopilot and you won't have to come back at all."),
-    others.length ? h("button", { type: "button", class: "btn primary big", onclick: () => select(others[0].path) }, `${others[0].name} has ${plural(others[0].loose, "loose file")}`) : null));
+function pilotTile(f) {
+  const sw = h("input", { type: "checkbox", role: "switch", checked: f.autopilot ? true : null, "aria-label": `Autopilot for ${f.name}` });
+  sw.onchange = () => setPilot(f, sw.checked);
+  return h("section", { class: "tile accent yellow" },
+    h("span", { class: "label" }, "Autopilot"),
+    h("label", { class: "switch corner" }, sw, h("span", { class: "track", "aria-hidden": "true" })),
+    h("span", { class: "big thin" }, f.autopilot ? "On" : "Off"),
+    h("p", { class: "note" }, f.autopilot
+      ? `New files in ${f.name} that Mise is sure about get tidied 45 seconds after they land. The rest wait for you.`
+      : "Turn it on and files Mise is sure about get tidied by themselves. Every run can be undone."));
 }
 
-function renderEmpty() {
-  $("head").hidden = true;
-  $("body").replaceChildren(h("div", { class: "empty" },
-    folderIcon("big"),
-    h("h2", {}, "Which folder always ends up a mess?"),
-    h("p", {}, "Point Mise at it. It reads every loose file, works out where each one belongs, and keeps watching for new ones."),
+function scanningDesk(f) {
+  const n = f.total ? Math.round((f.done / f.total) * 100) : null;
+  const err = f.status === "error";
+  const bar = h("div", { class: "bar" + (n == null ? " loop" : "") }, h("span"));
+  if (n != null) bar.firstChild.style.width = n + "%";
+  return h("div", { class: "desk scan" },
+    h("div", { class: "left" }, headline(err ? "Couldn't read" : "Looking through", f.name),
+      h("div", { class: "tile ghost" }), h("div", { class: "minis" }, h("div", { class: "tile ghost" }), h("div", { class: "tile ghost" }))),
+    h("div", { class: "right" },
+      h("div", { class: "r-head" }, whereBtn(f)),
+      h("p", { class: "bignum thin" }, f.total ? f.done : "…", h("span", { class: "unit mute" }, f.total ? `of ${f.total}` : "")),
+      h("p", { class: "sub" }, err ? f.error : f.stage ? `${f.stage}.` : "Waiting for another folder to finish."),
+      err ? null : h("div", { class: "tile" }, bar)));
+}
+
+function cleanDesk(f) {
+  const next = S.desk.folders.find((x) => x.loose && x.path !== f.path);
+  return h("div", { class: "desk" },
+    h("div", { class: "left" }, headline(f.name, "is tidy"),
+      h("div", { class: "tile clean-art" },
+        h("div", { class: "fold-big" }, folderIcon(), h("span", { class: "tick" }, s("svg", { viewBox: "0 0 16 16" }, s("path", { d: "M3.5 8.5 6.5 11.5 12.5 4.5" })))),
+        h("p", { class: "sub" }, "Nothing loose. New files show up here the moment they land."))),
+    h("div", { class: "right" },
+      h("div", { class: "r-head" }, whereBtn(f)),
+      h("p", { class: "bignum thin" }, "0", h("span", { class: "unit mute" }, "loose files")),
+      h("div", { class: "duo" },
+        next ? h("button", { type: "button", class: "tile accent orange", onclick: () => select(next.path) },
+          h("span", { class: "label" }, "Next up"), h("span", { class: "corner" }, icon(ICON.next)),
+          h("span", { class: "big" }, next.name), h("p", { class: "note" }, `${plural(next.loose, "loose file")} waiting`))
+          : h("section", { class: "tile accent orange" }, h("span", { class: "label" }, "Watching"), h("span", { class: "corner" }, icon(ICON.auto)),
+            h("span", { class: "big" }, "All folders tidy"), h("p", { class: "note" }, "Mise checks every few seconds. You can close this tab.")),
+        pilotTile(f)),
+      h("p", { class: "foot" }, h("button", { type: "button", class: "link", onclick: () => watch(f.path, false) }, "Stop watching this folder"))));
+}
+
+function renderWelcome() {
+  if (S.drawn === "welcome") return;
+  S.drawn = "welcome";
+  $("main").replaceChildren(h("div", { class: "welcome" },
+    folderIcon(),
+    headline("Which folder", "always ends up a mess?"),
+    h("p", {}, "Point Mise at it. It reads every loose file with AI that runs on this computer, works out where each one belongs, and keeps watching for new ones."),
     h("button", { type: "button", class: "btn primary big", onclick: openAdder }, "Add a folder")));
 }
 
-// ---------------------------------------------------------------- groups shared by the flow and the drawer list
+// ---------------------------------------------------------------- groups shared by the flow, the tiles and the drawer list
 function groups() {
   const ask = [], stay = [], dups = [], by = new Map();
   for (const m of S.moves) {
@@ -253,34 +349,34 @@ function groups() {
   if (stay.length) out.push({ key: "_stay", folder: null, kind: "stay", ms: stay });
   return { ask, drawers: out };
 }
-
-// ---------------------------------------------------------------- the flow: loose files fanning out into drawers
-function flow() {
+function topRows() {
   const { ask, drawers } = groups();
-  const top = new Map();        // the flow shows top-level drawers; the list below has the detail
+  const top = new Map();
   for (const g of drawers.filter((g) => g.kind === "drawer")) {
     const t = g.folder.split("/")[0];
     if (!top.has(t)) top.set(t, { key: t, kind: "drawer", label: t, ms: [], subs: [] });
     top.get(t).ms.push(...g.ms); top.get(t).subs.push(g.key);
   }
-  let rows = [...(ask.length ? [{ key: "_ask", kind: "call", label: "Needs you", ms: ask }] : []),
+  return [...(ask.length ? [{ key: "_ask", kind: "call", label: "Needs you", ms: ask }] : []),
     ...[...top.values()].sort((a, b) => b.ms.length - a.ms.length || a.label.localeCompare(b.label)),
     ...drawers.filter((g) => g.kind !== "drawer").map((g) => ({ ...g, label: g.kind === "stay" ? "Staying put" : "Duplicates" }))];
+}
+
+// ---------------------------------------------------------------- the flow: loose files fanning out into drawers
+function flow() {
+  const rows = topRows();
   const total = S.moves.length;
-  const panel = h("section", { class: "panel flow", "aria-label": "Where the loose files are going" });
+  const panel = h("section", { class: "tile flow", "aria-label": "Where the loose files are going" });
   const draw = () => {
-    const W = Math.max(panel.clientWidth - 48, 320);
-    const narrow = W < 640;
-    const L = narrow ? 92 : 150, R = narrow ? 150 : 270, gap = 8;
-    const unit = Math.min(13, 320 / total);
+    const W = Math.max(panel.clientWidth - 44, 300);
+    const R = W < 560 ? 130 : 250, gap = 8;
+    const unit = Math.min(9, 230 / total);
     const hs = rows.map((r) => Math.max(5, r.ms.length * unit));
-    const H = Math.max(hs.reduce((a, b) => a + b, 0) + gap * (rows.length - 1), 120);
+    const H = Math.max(hs.reduce((a, b) => a + b, 0) + gap * (rows.length - 1), 110);
     const srcH = hs.reduce((a, b) => a + b, 0), srcY = (H - srcH) / 2;
-    const x0 = L + 6, x1 = W - R;
+    const x0 = 6, x1 = W - R;
     const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": rows.map((r) => `${r.ms.length} to ${pretty(r.label)}`).join(", ") });
-    svg.append(s("text", { class: "src-n", x: 0, y: H / 2 + 4 }, total.toLocaleString()),
-      s("text", { class: "src-l", x: 0, y: H / 2 + 24 }, total === 1 ? "loose file" : "loose files"),
-      s("rect", { class: "src", x: L, y: srcY, width: 6, height: srcH, rx: 3 }));
+    svg.append(s("rect", { class: "src", x: 0, y: srcY, width: 6, height: srcH, rx: 3 }));
     let sy = srcY, ty = 0;
     const ribs = s("g"), done = s("g"), nodes = s("g"), labs = s("g"), hits = s("g");
     rows.forEach((r, i) => {
@@ -291,23 +387,20 @@ function flow() {
       if (r.kind === "drawer" || r.kind === "dup") done.append(s("path", { d, class: "done-rib" }));
       nodes.append(s("rect", { class: "node " + r.kind, x: x1, y: ty, width: 6, height: hh, rx: 2 }));
       const my = ty + hh / 2 + 4.5;
-      const sub = r.subs && r.subs.length > 1 ? `  ${r.subs.length} drawers` : r.subs && r.subs[0].includes("/") ? "  " + leaf(r.subs[0]) : "";
+      const sub = W < 560 ? "" : r.subs && r.subs.length > 1 ? `  ${r.subs.length} drawers` : r.subs && r.subs[0].includes("/") ? "  " + leaf(r.subs[0]) : "";
       labs.append(s("text", { class: "lab", x: x1 + 18, y: my }, pretty(r.label), sub ? s("tspan", { class: "lab-n" }, sub) : null),
         s("text", { class: "lab-n", x: W, y: my, "text-anchor": "end" }, r.ms.length));
-      const hit = s("rect", { class: "hit", x: x0, y: Math.min(sy, ty) - gap / 2, width: W - x0, height: Math.max(hh, 18) + Math.abs(sy - ty) * 0 + gap });
-      hit.setAttribute("y", ty - gap / 2); hit.setAttribute("x", x1 - 40); hit.setAttribute("width", W - x1 + 40); hit.setAttribute("height", hh + gap);
+      const hit = s("rect", { class: "hit", x: x1 - 40, y: ty - gap / 2, width: W - x1 + 40, height: hh + gap });
       const on = (v) => rib.classList.toggle("hi", v);
-      rib.addEventListener("mouseenter", () => on(true)); rib.addEventListener("mouseleave", () => on(false));
-      hit.addEventListener("mouseenter", () => on(true)); hit.addEventListener("mouseleave", () => on(false));
-      const go = () => reveal(r);
-      rib.addEventListener("click", go); hit.addEventListener("click", go);
-      rib.style.cursor = "pointer";
+      for (const el of [rib, hit]) {
+        el.addEventListener("mouseenter", () => on(true)); el.addEventListener("mouseleave", () => on(false));
+        el.addEventListener("click", () => reveal(r));
+      }
       hits.append(hit);
       sy += hh; ty += hh + gap;
     });
     const clip = s("clipPath", { id: "sweep" }, s("rect", { x: 0, y: 0, width: 0, height: H }));
-    const grad = s("linearGradient", { id: "warm", x1: 0, x2: 1, y1: 0, y2: 0 },
-      s("stop", { offset: "0", class: "g0" }), s("stop", { offset: "1", class: "g1" }));
+    const grad = s("linearGradient", { id: "warm", x1: 0, x2: 1, y1: 0, y2: 0 }, s("stop", { offset: "0", class: "g0" }), s("stop", { offset: "1", class: "g1" }));
     done.setAttribute("clip-path", "url(#sweep)");
     svg.append(s("defs", {}, clip, grad), ribs, done, nodes, labs, hits);
     panel.replaceChildren(svg);
@@ -318,11 +411,11 @@ function flow() {
 }
 
 function reveal(r) {
-  if (r.kind === "call") return $("calls")?.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "center" });
-  if (r.more) return $("drawers")?.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" });
+  const smooth = { behavior: REDUCED ? "auto" : "smooth", block: "center" };
+  if (r.kind === "call") return $("calls")?.scrollIntoView(smooth);
   (r.subs || [r.key]).forEach((k) => S.open.add(k));
   renderMain();
-  document.querySelector(`.drawer[data-key="${CSS.escape((r.subs || [r.key])[0])}"]`)?.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "center" });
+  document.querySelector(`.drawer[data-key="${CSS.escape((r.subs || [r.key])[0])}"]`)?.scrollIntoView(smooth);
 }
 
 function sweep() {                 // the ribbons fill in, left to right, as the files go
@@ -340,7 +433,6 @@ function sweep() {                 // the ribbons fill in, left to right, as the
   });
 }
 
-// ---------------------------------------------------------------- files that need a decision
 function thumb(m) {
   const ext = extOf(m.src).slice(1).toUpperCase() || "FILE";
   const box = h("div", { class: "th" });
@@ -352,31 +444,13 @@ function thumb(m) {
   return box;
 }
 
-function calls() {
-  const { ask } = groups();
-  if (!ask.length) return null;
-  return h("section", { id: "calls", class: "calls" },
-    h("h2", { class: "section-title call" }, "Needs you", h("span", { class: "n" }, ask.length),
-      h("span", { class: "aside" }, "Mise isn't sure where these go. They stay put until you choose.")),
-    h("div", { class: "panel" }, ask.map((m) => {
-      const alts = [...new Set([...(m.alts || []), folderOf(m.proposed)])].filter((f) => !f.startsWith("_")).slice(0, 3);
-      return h("div", { class: "call-row" }, thumb(m),
-        h("div", { class: "call-main" },
-          h("div", { class: "call-name" }, h("b", { title: m.src }, fileOf(m.dest)), h("span", {}, m.why)),
-          h("div", { class: "choices" },
-            alts.map((f) => h("button", { type: "button", class: "choice", title: pretty(f), onclick: () => setFolder(m, f) }, folderIcon(), leaf(f))),
-            h("button", { type: "button", class: "choice quiet", onclick: (e) => openPop(m, e.currentTarget, true) }, "Somewhere else"),
-            h("button", { type: "button", class: "choice quiet", onclick: () => { m.skip = true; m.unsure = false; touched(); } }, "Leave it"))));
-    })));
-}
-
 // ---------------------------------------------------------------- drawers
 function drawers() {
   const { drawers: gs } = groups();
   if (!gs.length) return null;
-  return h("section", { id: "drawers" },
-    h("h2", { class: "section-title" }, "Drawers"),
-    h("div", { class: "panel drawers" }, gs.map(drawer)));
+  return h("section", { id: "drawers", class: "drawers-sec" },
+    h("h2", { class: "sec-title" }, "Drawers", h("span", { class: "aside" }, "Where each file is going, and why")),
+    h("div", { class: "tile drawers" }, gs.map(drawer)));
 }
 
 function drawer(g) {
@@ -408,7 +482,7 @@ function file(m) {
   const li = h("li", { class: "file" + (changed ? " changed" : ""), draggable: "true" },
     h("button", { type: "button", class: "file-btn", title: `${name}\n${m.why}\nClick to rename or move`, onclick: (e) => openPop(m, e.currentTarget) },
       thumb(m), h("span", { class: "nm" }, name),
-      name !== m.src ? h("span", { class: "was", title: m.src }, "was ", h("s", {}, m.src)) : h("span", { class: "sub" }, m.why)));
+      name !== m.src ? h("span", { class: "was", title: m.src }, "was ", h("s", {}, m.src)) : h("span", { class: "sub2" }, m.why)));
   li.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/mise-id", String(m.id)); e.dataTransfer.effectAllowed = "move"; li.classList.add("dragging"); });
   li.addEventListener("dragend", () => li.classList.remove("dragging"));
   return li;
@@ -426,11 +500,11 @@ function setFolder(m, folder) {
 
 // ---------------------------------------------------------------- tidy
 async function tidy() {
-  const f = current();
-  if (!f || $("tidy").disabled || $("tidy").hidden) return;
+  const f = current(), btn = $("tidy");
+  if (!f || !btn || btn.disabled) return;
   S.busy = true;
-  $("tidy").disabled = true;
-  $("tidy").textContent = "Tidying";
+  btn.disabled = true;
+  btn.textContent = "Tidying";
   await sweep();
   try {
     const r = await api("/api/apply", { root: f.path, moves: S.moves.map((m) => ({ id: m.id, dest: m.dest, skip: m.skip || m.unsure })) });
@@ -443,12 +517,11 @@ async function tidy() {
   renderMain();
   refresh();
 }
-$("tidy").onclick = tidy;
 
 async function setPilot(f, on) {
   try {
     await api("/api/autopilot", { root: f.path, on });
-    toast(on ? `Autopilot is on for ${f.name}. Files Mise is sure about get tidied by themselves.` : `Autopilot is off for ${f.name}.`, { ms: 7000 });
+    toast(on ? `Autopilot is on for ${f.name}.` : `Autopilot is off for ${f.name}.`, { ms: 5000 });
     if (on) { S.dirty = false; S.scanned = null; }
     refresh();
   } catch (e) { fail(e); }
@@ -510,7 +583,7 @@ async function loadHistory() {
   try { runs = (await api("/api/history")).runs; } catch (e) { return fail(e); }
   $("history-list").replaceChildren(...(runs.length ? runs.map((r) => h("li", {},
     h("span", { class: "what" }, `${plural(r.files, "file")} tidied ${ago(r.when)}`, r.auto ? h("span", { class: "tag" }, "Autopilot") : null),
-    h("span", { class: "where" }, r.root),
+    h("span", { class: "where2" }, r.root),
     h("span", { class: "act" }, r.undone ? h("span", { class: "gone" }, "Undone") : h("button", { type: "button", class: "btn ghost", onclick: () => undo([r.id]) }, "Undo"))))
     : [h("li", { class: "none" }, "Nothing yet. Whatever Mise tidies shows up here, ready to undo.")]));
 }

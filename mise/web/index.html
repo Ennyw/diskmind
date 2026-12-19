@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,46 +9,29 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div class="shell">
-  <aside class="side" aria-label="Folders">
+<div class="app">
+  <header class="top">
     <div class="brand">
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#folder"/></svg>
       <span>Mise</span>
     </div>
-    <nav>
-      <ul class="folders" id="folders"></ul>
-      <button type="button" class="side-add" id="add-folder">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>Add a folder
+    <nav class="nav" aria-label="Watched folders">
+      <ul class="pills" id="folders"></ul>
+      <button type="button" class="circle" id="add-folder" aria-label="Add a folder" title="Add a folder">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
       </button>
     </nav>
-    <div class="side-foot">
-      <p class="side-status" id="side-status" aria-live="polite"></p>
-      <button type="button" class="side-link" id="tidy-all" hidden></button>
-      <div class="side-row">
-        <button type="button" class="side-link" id="open-history">History</button>
-        <button type="button" class="side-icon" id="theme" aria-label="Switch light or dark theme" title="Switch theme">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
-        </button>
-      </div>
+    <div class="top-right">
+      <p class="status" id="side-status" aria-live="polite"></p>
+      <button type="button" class="circle" id="open-history" aria-label="History" title="History">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10a6.5 6.5 0 1 0 2-4.7M3.5 3.5v3h3M10 6.5V10l2.5 1.8"/></svg>
+      </button>
+      <button type="button" class="circle" id="theme" aria-label="Switch light or dark theme" title="Switch theme">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="fill" d="M10 2.5a7.5 7.5 0 1 0 7.5 7.5A5.8 5.8 0 0 1 10 2.5z"/></svg>
+      </button>
     </div>
-  </aside>
-
-  <main class="main" id="main" tabindex="-1">
-    <header class="head" id="head" hidden>
-      <div class="head-text">
-        <h1 id="title"></h1>
-        <p class="meta" id="meta"></p>
-      </div>
-      <div class="head-actions">
-        <label class="switch" title="Put new files away by themselves. Only files Mise is sure about; the rest wait for you. Every run can be undone.">
-          <input type="checkbox" role="switch" id="pilot"><span class="track" aria-hidden="true"></span><span>Autopilot</span>
-        </label>
-        <button type="button" class="btn ghost" id="reveal">Show in Explorer</button>
-        <button type="button" class="btn primary" id="tidy" hidden>Tidy</button>
-      </div>
-    </header>
-    <div class="body" id="body"></div>
-  </main>
+  </header>
+  <main class="main" id="main" tabindex="-1"></main>
 </div>
 
 <!-- edit a file: rename, move, leave -->
@@ -61,11 +44,10 @@
   <button type="button" class="pop-leave" id="pop-leave">Leave this file where it is</button>
 </div>
 
-<!-- add a folder -->
 <dialog id="adder" aria-labelledby="adder-title">
   <form method="dialog" class="dlg">
     <h2 id="adder-title">Add a folder</h2>
-    <p class="dlg-sub">Mise looks at it now and keeps watching for new files.</p>
+    <p class="dlg-sub">Mise looks through it now and keeps watching for new files.</p>
     <div class="places" id="places"></div>
     <div class="paste">
       <label for="paste-path" class="sr-only">Folder path</label>
@@ -83,11 +65,10 @@
   </form>
 </dialog>
 
-<!-- history -->
 <dialog id="history" aria-labelledby="history-title">
   <form method="dialog" class="dlg">
     <h2 id="history-title">History</h2>
-    <p class="dlg-sub">Everything Mise has put away, by you or on autopilot. Undo puts each file back exactly where it was.</p>
+    <p class="dlg-sub">Everything Mise has tidied, by you or on Autopilot. Undo puts each file back exactly where it was.</p>
     <ul class="runs" id="history-list"></ul>
     <div class="dlg-actions"><span class="grow"></span><button value="close" class="btn ghost">Done</button></div>
   </form>
