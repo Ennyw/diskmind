@@ -96,6 +96,11 @@ jobs:
           if (-not (Test-Path "$old\Mise.exe")) { throw "Mise 1.6.0 did not install" }
           New-Item -ItemType Directory -Force "$env:USERPROFILE\.mise\history" | Out-Null
           '{"id": "upgrade-test"}' | Set-Content "$env:USERPROFILE\.mise\history\upgrade-test.json"
+          # the app window, left open as people do: an Edge app window with its profile inside ~/.mise
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          Start-Process $edge -ArgumentList "--app=about:blank", "--user-data-dir=$env:USERPROFILE\.mise\window", "--no-first-run", "--headless=new"
+          Start-Sleep 6
+          if (-not (Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match '\\\.mise\\window' })) { throw "Could not open the old app window for the test" }
           $p = Start-Process dist\DiskMind-Setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -PassThru
           $null = $p.Handle; if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "Upgrade timed out" }
           if ($p.ExitCode -ne 0) { throw "Upgrade failed ($($p.ExitCode))" }
@@ -108,7 +113,7 @@ jobs:
           if ($t.ExitCode -ne 0) { Get-Content $report; throw "Self-test after upgrade failed" }
           if (-not (Test-Path "$env:USERPROFILE\.diskmind\history\upgrade-test.json")) { throw "History did not move to .diskmind" }
           if (Test-Path "$env:USERPROFILE\.mise") { throw "The old .mise folder is still there" }
-          "Upgrade from Mise 1.6.0: old folder cleared, history moved, self-test passed"
+          "Upgrade from Mise 1.6.0 with its window open: old folder cleared, window closed, history moved, self-test passed"
           $u = Start-Process (Join-Path $env:LOCALAPPDATA "Programs\DiskMind\unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
           $null = $u.Handle; $null = $u.WaitForExit(180000)
       - name: Models zip and checksums

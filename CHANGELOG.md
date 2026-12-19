@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.1 (2026-12-19)
+
+- Upgrading from Mise with its window still open now moves your settings and history straight away. The
+  installer closes the app's window as well as the app (only that window: your own Edge is never touched),
+  because an open window kept `~/.mise` in use and DiskMind carried on from the old folder until a restart.
+- The release build's upgrade test now leaves the old app window open, the way people really upgrade.
+
 ## 1.7.0 (2026-12-19)
 
 **Mise is now DiskMind.**

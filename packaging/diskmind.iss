@@ -58,12 +58,19 @@ Filename: "{app}\DiskMind.exe"; Description: "Open DiskMind"; Flags: nowait post
 ; so a reinstall carries on where you left off and every past tidy can still be undone.
 
 [Code]
-// Close the copy installed under the old name (Mise.exe) before its folder is cleared, as Setup would
-// for DiskMind.exe itself. Nothing is lost: it saves as it goes.
+// Close the running app before its files are replaced: the copy installed under the old name (Mise.exe) and
+// its window, an Edge app window whose profile lives in ~/.mise\window (or ~/.diskmind\window). Left open,
+// that window keeps ~/.mise in use, so the first start can't move it to ~/.diskmind. Nothing is lost: the
+// app saves as it goes. The PowerShell, encoded so no quoting can break it, stops only Edge processes
+// started with one of those two profiles:
+//   Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match '\\\.(mise|diskmind)\\window' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM Mise.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM DiskMind.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand RwBlAHQALQBDAGkAbQBJAG4AcwB0AGEAbgBjAGUAIABXAGkAbgAzADIAXwBQAHIAbwBjAGUAcwBzACAALQBGAGkAbAB0AGUAcgAgACIATgBhAG0AZQA9ACcAbQBzAGUAZABnAGUALgBlAHgAZQAnACIAIAB8ACAAVwBoAGUAcgBlAC0ATwBiAGoAZQBjAHQAIAB7ACAAJABfAC4AQwBvAG0AbQBhAG4AZABMAGkAbgBlACAALQBtAGEAdABjAGgAIAAnAFwAXABcAC4AKABtAGkAcwBlAHwAZABpAHMAawBtAGkAbgBkACkAXABcAHcAaQBuAGQAbwB3ACcAIAB9ACAAfAAgAEYAbwByAEUAYQBjAGgALQBPAGIAagBlAGMAdAAgAHsAIABTAHQAbwBwAC0AUAByAG8AYwBlAHMAcwAgAC0ASQBkACAAJABfAC4AUAByAG8AYwBlAHMAcwBJAGQAIAAtAEYAbwByAGMAZQAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAH0A', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
 end;
