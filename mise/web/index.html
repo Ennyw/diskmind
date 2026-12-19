@@ -9,6 +9,20 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<div class="backdrop" aria-hidden="true">
+  <span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span>
+  <svg class="ribbons" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="rg0" x1="0" x2="1"><stop offset="0" stop-color="var(--orange)" stop-opacity="0"/><stop offset=".45" stop-color="var(--orange)"/><stop offset="1" stop-color="var(--yellow)"/></linearGradient>
+      <linearGradient id="rg1" x1="0" x2="1"><stop offset="0" stop-color="var(--manila)" stop-opacity="0"/><stop offset=".5" stop-color="var(--manila)"/><stop offset="1" stop-color="var(--orange)"/></linearGradient>
+      <linearGradient id="rg2" x1="0" x2="1"><stop offset="0" stop-color="var(--yellow)" stop-opacity="0"/><stop offset=".55" stop-color="var(--yellow)"/><stop offset="1" stop-color="var(--manila)" stop-opacity=".4"/></linearGradient>
+    </defs>
+    <g class="ribs-wide" fill="none" stroke-linecap="round"><path d="M-60 450 C 380 450, 700 120, 1500 120" stroke="url(#rg0)" stroke-width="90" stroke-opacity="0.16"/><path d="M-60 460 C 380 460, 700 300, 1500 300" stroke="url(#rg1)" stroke-width="46" stroke-opacity="0.22"/><path d="M-60 470 C 380 470, 700 470, 1500 470" stroke="url(#rg2)" stroke-width="130" stroke-opacity="0.1"/><path d="M-60 480 C 380 480, 700 640, 1500 640" stroke="url(#rg0)" stroke-width="60" stroke-opacity="0.18"/><path d="M-60 490 C 380 490, 700 820, 1500 820" stroke="url(#rg1)" stroke-width="100" stroke-opacity="0.12"/></g>
+    <g class="ribs-fine" fill="none"><path d="M-60 437 C 400 437, 720 30, 1500 30"/><path d="M-60 440 C 400 440, 720 71, 1500 71"/><path d="M-60 443 C 400 443, 720 112, 1500 112"/><path d="M-60 446 C 400 446, 720 153, 1500 153"/><path d="M-60 449 C 400 449, 720 194, 1500 194"/><path d="M-60 452 C 400 452, 720 235, 1500 235"/><path d="M-60 455 C 400 455, 720 276, 1500 276"/><path d="M-60 458 C 400 458, 720 317, 1500 317"/><path d="M-60 461 C 400 461, 720 358, 1500 358"/><path d="M-60 464 C 400 464, 720 399, 1500 399"/><path d="M-60 467 C 400 467, 720 440, 1500 440"/><path d="M-60 470 C 400 470, 720 481, 1500 481"/><path d="M-60 473 C 400 473, 720 522, 1500 522"/><path d="M-60 476 C 400 476, 720 563, 1500 563"/><path d="M-60 479 C 400 479, 720 604, 1500 604"/><path d="M-60 482 C 400 482, 720 645, 1500 645"/><path d="M-60 485 C 400 485, 720 686, 1500 686"/><path d="M-60 488 C 400 488, 720 727, 1500 727"/><path d="M-60 491 C 400 491, 720 768, 1500 768"/><path d="M-60 494 C 400 494, 720 809, 1500 809"/><path d="M-60 497 C 400 497, 720 850, 1500 850"/><path d="M-60 500 C 400 500, 720 891, 1500 891"/></g>
+    <g class="ribs-hi" fill="none"><path d="M-60 470 C 400 470, 720 210, 1500 210" stroke="url(#rg0)"/><path d="M-60 470 C 400 470, 720 390, 1500 390" stroke="url(#rg2)"/><path d="M-60 470 C 400 470, 720 560, 1500 560" stroke="url(#rg0)"/><path d="M-60 470 C 400 470, 720 730, 1500 730" stroke="url(#rg1)"/></g>
+  </svg>
+  <span class="grain"></span>
+</div>
 <div class="app">
   <header class="top">
     <div class="brand">
@@ -17,9 +31,9 @@
     </div>
     <div class="mid">
       <nav class="tabs" aria-label="Sections">
-        <button type="button" class="tab" data-view="tidy" aria-current="true">Tidy</button>
-        <button type="button" class="tab" data-view="space">Space</button>
-        <button type="button" class="tab" data-view="apps">Apps</button>
+        <button type="button" class="tab" data-view="tidy" aria-current="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8l1.5 4.2 4.2 1.5-4.2 1.5L10 14.2 8.5 10 4.3 8.5 8.5 7z"/><path d="M15.5 13.2l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6z"/></svg>Tidy</button>
+        <button type="button" class="tab" data-view="space"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 4.5a1 1 0 0 1 1-1h5v13h-5a1 1 0 0 1-1-1zM9.5 3.5h6a1 1 0 0 1 1 1v4.5h-7zM9.5 9h7v6.5a1 1 0 0 1-1 1h-6z"/></svg>Space</button>
+        <button type="button" class="tab" data-view="apps"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 3.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM12.5 3.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM4.5 11.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM12.5 11.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z"/></svg>Apps</button>
       </nav>
       <label class="search">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.8 14.6a5.8 5.8 0 1 0 0-11.6 5.8 5.8 0 0 0 0 11.6zM13 13l4 4"/></svg>

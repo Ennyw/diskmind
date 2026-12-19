@@ -354,7 +354,8 @@ BANK = [f"a photo of a {s}" for s in
          "woman man child group selfie face crowd stage guitar camera money receipt ticket document letter poster "
          "button icon pattern texture painting sketch robot weapon planet water boat plane train tattoo watch skull "
          "monster dragon trophy flag coin code calendar monkey bear lion fish insect baby wedding party desk kitchen").split()] + \
-       ["a screenshot", "a page of text", "a meme", "a drawing", "a 3d render", "a plain background", "pixel art", "a diagram"]
+       ["a screenshot", "a page of text", "a meme", "a drawing", "a 3d render", "a plain background", "pixel art", "a diagram",
+        "a screenshot of a website", "a screenshot of an app", "a screenshot of a chat", "a spreadsheet", "a table of numbers", "a form"]
 
 
 def _picture_match(img, has, phrase, ai):

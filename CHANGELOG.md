@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.0 (2026-12-19)
+
+**A glass look.**
+
+- Panels are frosted glass: translucent, blurred, lit along the top edge, so the background shows
+  through instead of sitting behind flat boxes.
+- A new background graphic: loose files gather on the left and fan out into drawers on the right, the
+  thing Mise does, drawn as ribbons of colour and fine lines. It is hidden if Windows is set to reduce
+  transparency.
+- The Space map's blocks are tinted glass panes, and the coloured cards carry soft rings.
+- Line icons on the tabs and on every button: Tidy, Undo, Delete, Show in folder, Open, Uninstall and
+  more. Still no emojis anywhere.
+- Find compares pictures with a wider set of descriptions, so a search like *invoice* no longer picks
+  website screenshots.
+
 ## 1.5.0 (2026-12-19)
 
 **Find pictures by what's in them.**

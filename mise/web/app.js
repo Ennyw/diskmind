@@ -59,6 +59,18 @@ function s(tag, attrs = {}, ...kids) {
   return el;
 }
 const folderIcon = (cls = "") => s("svg", { viewBox: "0 0 32 32", class: cls, "aria-hidden": "true" }, s("use", { href: "#folder" }));
+const BI = {                                 // line icons for buttons, drawn on a 20 grid
+  tidy: "M10 2.8l1.5 4.2 4.2 1.5-4.2 1.5L10 14.2 8.5 10 4.3 8.5 8.5 7zM15.5 13.2l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6z",
+  undo: "M7.5 4.5 4 8l3.5 3.5M4 8h7.5a4.5 4.5 0 0 1 0 9H9",
+  trash: "M4 6h12M8 6V4.5h4V6M5.5 6l.8 9.6a1 1 0 0 0 1 .9h5.4a1 1 0 0 0 1-.9L14.5 6M8.5 9v5M11.5 9v5",
+  folder: "M3 6.5a1 1 0 0 1 1-1h3.6l1.6 1.7H16a1 1 0 0 1 1 1v6.8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM10 9.5v3.5M8.3 11.3 10 13l1.7-1.7",
+  open: "M11 4h5v5M16 4l-7 7M14 11.5V15a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3.5",
+  enter: "M4 10h10M10 5.5 14.5 10 10 14.5",
+  remove: "M4.5 4.5h4v4h-4zM11.5 4.5h4v4h-4zM4.5 11.5h4v4h-4zM12 12l3 3M15 12l-3 3",
+  watch: "M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5zM10 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+  choose: "M5 10.5 8.3 14 15 6.5",
+};
+const ic = (name) => s("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" }, s("path", { d: BI[name] }));
 const chevron = () => s("svg", { viewBox: "0 0 16 16", class: "chev", "aria-hidden": "true" }, s("path", { d: "M6 3.5 10.5 8 6 12.5", "stroke-linecap": "round", "stroke-linejoin": "round" }));
 
 function toast(msg, { error = false, action = null, ms = 6000 } = {}) {
@@ -226,7 +238,7 @@ function rightCol(f) {
   const tidyBtn = h("button", {
     type: "button", class: "btn primary big", id: "tidy", disabled: !moving.length || clash.size > 0 || S.busy ? true : null,
     title: ask.length ? "Files that need you stay put until you choose. Ctrl+Enter" : "Ctrl+Enter", onclick: tidy,
-  }, clash.size ? "Two files share a name" : moving.length ? `Tidy ${plural(moving.length, "file")}` : "Tidy");
+  }, clash.size ? null : ic("tidy"), clash.size ? "Two files share a name" : moving.length ? `Tidy ${plural(moving.length, "file")}` : "Tidy");
   return h("div", { class: "right" },
     h("div", { class: "r-head" }, whereBtn(f)),
     h("div", { class: "big-row" },
@@ -344,10 +356,10 @@ function renderHome(force = false) {
   } else {
     const first = ready.find((f) => f.unsure);
     const btn = !sure && first && !S.busy
-      ? h("button", { type: "button", class: "btn primary big", onclick: () => select(first.path) }, ask === 1 ? "Choose for it" : `Choose for ${ask}`)
+      ? h("button", { type: "button", class: "btn primary big", onclick: () => select(first.path) }, ic("choose"), ask === 1 ? "Choose for it" : `Choose for ${ask}`)
       : h("button", { type: "button", class: "btn primary big", id: "tidy", disabled: !sure || S.busy ? true : null, onclick: tidyAll,
         title: ask ? "Files Mise isn't sure about stay put until you choose." : null },
-        S.busy ? "Tidying" : sure ? `Tidy ${plural(sure, "file")}` : "Tidy");
+        S.busy ? null : ic("tidy"), S.busy ? "Tidying" : sure ? `Tidy ${plural(sure, "file")}` : "Tidy");
     const where = list(ready.map((f) => f.name));
     left = [h("div", { class: "big-row" },
         h("p", { class: "bignum thin" }, loose, h("span", { class: "unit mute" }, loose === 1 ? "loose file" : "loose files")), btn),
@@ -388,7 +400,7 @@ function renderHome(force = false) {
       h("div", { class: "tile drawers" }, d.found.map((x) => h("div", { class: "drawer" }, h("div", { class: "drawer-row spot", title: x.path },
         folderIcon(), h("span", { class: "path" }, x.name, h("span", { class: "parent" }, "  " + x.path.slice(0, x.path.length - x.name.length - 1))),
         h("span", { class: "count" }, `${x.loose} loose`),
-        h("button", { type: "button", class: "btn ghost", onclick: () => watch(x.path, true) }, "Look after it"),
+        h("button", { type: "button", class: "btn ghost", onclick: () => watch(x.path, true) }, ic("watch"), "Look after it"),
         h("span"))))),
       d.found.length > 1 ? h("p", { class: "foot" }, h("button", { type: "button", class: "link", onclick: async () => { for (const x of d.found) await watch(x.path, true); select(null); } }, `Look after all ${d.found.length}`)) : null) : null,
     h("p", { class: "foot" },
@@ -677,7 +689,7 @@ async function loadHistory() {
   $("history-list").replaceChildren(...(runs.length ? runs.map((r) => h("li", {},
     h("span", { class: "what" }, `${plural(r.files, "file")} tidied ${ago(r.when)}`, r.auto ? h("span", { class: "tag" }, "By itself") : null),
     h("span", { class: "where2" }, r.root),
-    h("span", { class: "act" }, r.undone ? h("span", { class: "gone" }, "Undone") : h("button", { type: "button", class: "btn ghost", onclick: () => undo([r.id]) }, "Undo"))))
+    h("span", { class: "act" }, r.undone ? h("span", { class: "gone" }, "Undone") : h("button", { type: "button", class: "btn ghost", onclick: () => undo([r.id]) }, ic("undo"), "Undo"))))
     : [h("li", { class: "none" }, "Nothing yet. Whatever Mise tidies shows up here, ready to undo.")]));
 }
 $("open-history").onclick = async () => { await loadHistory(); $("history").showModal(); };
@@ -837,8 +849,8 @@ async function runFind(q) {
         r.why ? h("span", { class: "why2" }, r.why) : null,
         h("span", { class: "meta" }, `${r.where}  ·  ${when(r.mtime)}  ·  ${mb(r.size)}`)),
       h("div", { class: "hit-act" },
-        canOpen ? h("button", { type: "button", class: "btn ghost", onclick: () => api("/api/open-file", { root: r.path }).catch(fail) }, "Open") : null,
-        h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(r.path) }, "Show in folder")));
+        canOpen ? h("button", { type: "button", class: "btn ghost", onclick: () => api("/api/open-file", { root: r.path }).catch(fail) }, ic("open"), "Open") : null,
+        h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(r.path) }, ic("folder"), "Show in folder")));
   });
   $("main").replaceChildren(h("div", { class: "findv" },
     headline(d.results.length ? plural(d.results.length, "match", "matches") : "Nothing yet", `for "${q}"`),
@@ -910,9 +922,9 @@ function renderSpace(d) {
     h("ul", { class: "tile bigfiles" }, d.top.slice(0, 25).map((f) => h("li", {},
       h("span", { class: "bf-name", title: f.path }, f.name, h("span", { class: "mute" }, f.path.slice(0, f.path.length - f.name.length - 1))),
       h("span", { class: "bf-size" }, mb(f.size)),
-      h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(f.path) }, "Show"),
+      h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(f.path) }, ic("folder"), "Show"),
       f.why ? h("span", { class: "why3 bf-why", title: f.why }, "Needed by an app")
-        : h("button", { type: "button", class: "btn ghost danger", onclick: () => recycle({ path: f.path, name: f.name, size: f.size }) }, "Delete")))));
+        : h("button", { type: "button", class: "btn ghost danger", onclick: () => recycle({ path: f.path, name: f.name, size: f.size }) }, ic("trash"), "Delete")))));
   $("main").replaceChildren(h("div", { class: "spacev" }, head, crumbs, h("div", { class: "space-body" }, map, side), d.top.length ? top : null));
   renderPick(n);
 }
@@ -940,9 +952,9 @@ function renderPick(n) {
     h("span", { class: "big thin" }, mb(r.size)),
     h("p", { class: "note" }, `${n.size ? ((r.size / n.size) * 100).toFixed(1) : 0}% of ${n.name}` + (r.dir && r.count ? `, ${plural(r.count, "file")}` : "")),
     h("div", { class: "pick-act" },
-      r.dir && r.open ? h("button", { type: "button", class: "btn primary", onclick: () => { S.spaceSel = null; loadSpace(r.path); } }, "Go inside") : null,
-      h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(r.path) }, "Show in folder"),
-      r.why ? null : h("button", { type: "button", class: "btn ghost danger", disabled: r.why === undefined ? true : null, onclick: () => recycle(r) }, "Delete")),
+      r.dir && r.open ? h("button", { type: "button", class: "btn primary", onclick: () => { S.spaceSel = null; loadSpace(r.path); } }, "Go inside", ic("enter")) : null,
+      h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(r.path) }, ic("folder"), "Show in folder"),
+      r.why ? null : h("button", { type: "button", class: "btn ghost danger", disabled: r.why === undefined ? true : null, onclick: () => recycle(r) }, ic("trash"), "Delete")),
     r.why ? h("p", { class: "note why3" }, r.why) : null);
 }
 
@@ -1000,7 +1012,7 @@ async function loadApps() {
         h("span", { class: "mute" }, [a.publisher, a.version && `version ${a.version}`, a.installed && `installed ${new Date(a.installed).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`].filter(Boolean).join(", ")),
         a.shared ? h("span", { class: "why3" }, "Other apps may need this. Only remove it if you know you don't.") : null),
       h("span", { class: "app-size" }, a.size ? mb(a.size) : h("span", { class: "mute" }, "Size unknown"), a.size ? bar : null),
-      h("button", { type: "button", class: "btn ghost", onclick: () => uninstallApp(a) }, "Uninstall"));
+      h("button", { type: "button", class: "btn ghost", onclick: () => uninstallApp(a) }, ic("remove"), "Uninstall"));
   });
   $("main").replaceChildren(h("div", { class: "appsv" },
     headline("Apps", `${plural(d.apps.length, "app")}, ${mb(total)}`),
