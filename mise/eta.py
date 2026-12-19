@@ -8,9 +8,10 @@ laptop is a slow-laptop guess.
 import time
 
 WAKE = "Waking up the AI"
-# seconds per item (WAKE: seconds in all) before this computer has been measured; a mid-range laptop CPU
-DEFAULT_SPEEDS = {"Checking for duplicates": 0.01, WAKE: 6.0, "Looking at images": 0.05,
-                  "Sorting images": 0.0015, "Reading documents": 0.04}
+# seconds per item (WAKE: seconds in all) before this computer has been measured: the installed app
+# (ONNX Runtime, CPU) on a mid-range desktop, so a new install's first guess errs long rather than short
+DEFAULT_SPEEDS = {"Checking for duplicates": 0.02, WAKE: 5.0, "Looking at images": 0.15,
+                  "Sorting images": 0.0015, "Reading documents": 0.05}
 MIN_ELAPSED = 2.0          # live speed is trusted after this many seconds of a step
 MIN_ITEMS = 3
 

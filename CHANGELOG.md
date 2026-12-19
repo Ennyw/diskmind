@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3 (2026-12-19)
+
+- **A better first time estimate.** Before Mise has measured your computer, it now guesses from how fast
+  the installed app really runs, rather than a faster developer setup, so the very first big scan
+  doesn't promise less time than it takes.
+
 ## 1.0.2 (2026-12-19)
 
 - **Time left while scanning.** A big folder now shows "About 2 minutes left" under the progress bar and
