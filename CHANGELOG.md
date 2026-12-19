@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1 (2026-12-19)
+
+- **Finds your real Desktop and Documents.** When Windows keeps them in OneDrive, 1.0.0 could pick the
+  empty `C:\Users\you\Desktop` instead and find nothing to tidy. Mise now asks Windows where each folder
+  really is, and moves an existing 1.0.0 setup over by itself.
+- Tested on copies of real folders: tidied with the AI and undone, every file back byte for byte, and a
+  file held open by another program leaves everything where it was.
+
 ## 1.0.0 (2026-12-19)
 
 The first release, with a one-click Windows installer.

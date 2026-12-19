@@ -56,23 +56,72 @@ def norm(p):
     return os.path.normcase(os.path.abspath(p))
 
 
-def known_places():
+PLACES = ("Downloads", "Desktop", "Documents", "Pictures")
+FOLDER_IDS = {"Downloads": "374DE290-123F-4565-9164-39C4925E467B", "Desktop": "B4BFCC3A-DB2C-424C-B029-7FE99A87C641",
+              "Documents": "FDD39AD0-238F-46AF-ADB4-6C85480369C7", "Pictures": "33E28130-4E1E-4676-835A-98395C3BC3BB"}
+
+
+def windows_folder(name):
+    """where Windows really keeps a user folder: OneDrive backup and moved folders included"""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        import uuid
+        from ctypes import wintypes
+        guid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(FOLDER_IDS[name]).bytes_le)
+        out = ctypes.c_wchar_p()
+        shell32 = ctypes.windll.shell32
+        shell32.SHGetKnownFolderPath.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE, ctypes.POINTER(ctypes.c_wchar_p)]
+        if shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(out)) != 0:
+            return None
+        path = out.value
+        ctypes.windll.ole32.CoTaskMemFree(out)
+        return path if path and os.path.isdir(path) else None
+    except Exception:
+        return None
+
+
+def legacy_place(name):
+    """how Mise 1.0.0 found a folder: the home copy first, even when Windows uses the OneDrive one"""
     home = os.path.expanduser("~")
+    for base in (home, os.path.join(home, "OneDrive")):
+        p = os.path.join(base, name)
+        if os.path.isdir(p):
+            return p
+    return None
+
+
+def place(name):
+    return windows_folder(name) or legacy_place(name)
+
+
+def known_places():
     out = []
-    for name in ("Downloads", "Desktop", "Documents", "Pictures"):
-        for base in (home, os.path.join(home, "OneDrive")):
-            p = os.path.join(base, name)
-            if os.path.isdir(p):
-                out.append(p)
-                break
+    for name in PLACES:
+        p = place(name)
+        if p and norm(p) not in {norm(x) for x in out}:
+            out.append(p)
     return out
 
 
 def watched():
     cfg = load_config()
     if "watch" not in cfg:              # first run: the two folders that collect the most mess
-        cfg["watch"] = [p for p in known_places() if os.path.basename(p) in ("Downloads", "Desktop")]
+        cfg["watch"] = [p for p in (place("Downloads"), place("Desktop")) if p]
         save_config(cfg)
+    else:                               # 1.0.0 picked the empty home Desktop over the real OneDrive one: move it over
+        fixed = {}
+        for name in PLACES:
+            old, real = legacy_place(name), place(name)
+            if old and real and norm(old) != norm(real):
+                fixed[norm(old)] = real
+        if any(norm(p) in fixed for p in cfg["watch"] + cfg.get("autopilot", [])):
+            swap = lambda ps: list(dict.fromkeys(fixed.get(norm(p), p) for p in ps))
+            cfg["watch"] = swap(cfg["watch"])
+            if "autopilot" in cfg:
+                cfg["autopilot"] = swap(cfg["autopilot"])
+            save_config(cfg)
     return [p for p in cfg["watch"] if os.path.isdir(p)]
 
 

@@ -428,5 +428,49 @@ class LearningAndVision(unittest.TestCase):
         self.assertAlmostEqual(float(x[0, 0, 0]), (1 - 0.48145466) / 0.26862954, places=4)
 
 
+class UserFolders(unittest.TestCase):
+    """Windows can keep Desktop/Documents in OneDrive while an empty C:\\Users\\you\\Desktop still exists"""
+
+    def setUp(self):
+        from mise import server
+        self.server = server
+        self.tmp = tempfile.mkdtemp(prefix="mise-test-")
+        self.empty, self.real, self.dl = (os.path.join(self.tmp, n) for n in ("Desktop", "OneDrive-Desktop", "Downloads"))
+        for d in (self.empty, self.real, self.dl):
+            os.makedirs(d)
+        self.cfg = os.path.join(self.tmp, "config.json")
+        legacy = {"Desktop": self.empty, "Downloads": self.dl}
+        real = {"Desktop": self.real, "Downloads": self.dl}
+        self.patches = [mock.patch.object(server, "CONFIG", self.cfg),
+                        mock.patch.object(server, "legacy_place", legacy.get),
+                        mock.patch.object(server, "windows_folder", real.get)]
+        for pt in self.patches:
+            pt.start()
+
+    def tearDown(self):
+        for pt in self.patches:
+            pt.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_first_run_watches_the_real_desktop(self):
+        self.assertEqual(self.server.watched(), [self.dl, self.real])
+
+    def test_a_1_0_0_config_moves_to_the_real_desktop(self):
+        with open(self.cfg, "w") as f:
+            json.dump({"watch": [self.dl, self.empty], "autopilot": [self.empty]}, f)
+        self.assertEqual(self.server.watched(), [self.dl, self.real])
+        self.assertEqual(self.server.load_config()["autopilot"], [self.real])
+
+    def test_folders_you_chose_are_left_alone(self):
+        other = os.path.join(self.tmp, "Projects")
+        os.makedirs(other)
+        with open(self.cfg, "w") as f:
+            json.dump({"watch": [other]}, f)
+        self.assertEqual(self.server.watched(), [other])
+
+    def test_known_places_has_no_repeats(self):
+        self.assertEqual(self.server.known_places(), [self.dl, self.real])
+
+
 if __name__ == "__main__":
     unittest.main()
