@@ -88,7 +88,7 @@ CLIP_STD = np.array([0.26862954, 0.26130258, 0.27577711], np.float32)
 def clip_pixels(im):
     w, h = im.size
     s = 224 / min(w, h)
-    im = im.resize((max(224, round(w * s)), max(224, round(h * s))), Image.BICUBIC)
+    im = im.resize((max(224, int(w * s)), max(224, int(h * s))), Image.BICUBIC)   # int(), as transformers does
     w, h = im.size
     left, top = (w - 224) // 2, (h - 224) // 2
     a = np.asarray(im.crop((left, top, left + 224, top + 224)), np.float32) / 255.0

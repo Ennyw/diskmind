@@ -102,13 +102,17 @@ TEST_TEXTS = [
 def main(out):
     os.makedirs(out, exist_ok=True)
     tm = ai.TorchModels()                      # downloads the original models from Hugging Face the first time
-    tm.clip.float().cpu().eval(); tm.lm.float().cpu().eval(); tm.dev = "cpu"
+    from transformers import AutoModel, CLIPModel
+    # plain attention exports cleanly at any length; it computes the same thing as the fast path
+    tm.clip = CLIPModel.from_pretrained(ai.CLIP_ID, attn_implementation="eager").float().eval()
+    tm.lm = AutoModel.from_pretrained(ai.TEXT_ID, attn_implementation="eager").float().eval()
+    tm.dev = "cpu"
     print("exporting the CLIP image encoder")
     torch.onnx.export(Visual(tm.clip), (torch.zeros(1, 3, 224, 224),), os.path.join(out, "clip_visual.fp32.onnx"),
                       input_names=["pixel_values"], output_names=["embeds"], opset_version=17,
                       dynamic_axes={"pixel_values": {0: "batch"}, "embeds": {0: "batch"}})
     print("exporting MiniLM")
-    ids = torch.ones(1, 16, dtype=torch.long)
+    ids = torch.tensor([tm.tok(TEST_TEXTS[0])["input_ids"]])
     torch.onnx.export(Sentence(tm.lm), (ids, torch.ones_like(ids), torch.zeros_like(ids)), os.path.join(out, "minilm.fp32.onnx"),
                       input_names=["input_ids", "attention_mask", "token_type_ids"], output_names=["embeds"], opset_version=17,
                       dynamic_axes={n: {0: "batch", 1: "tokens"} for n in ("input_ids", "attention_mask", "token_type_ids")}
@@ -139,6 +143,8 @@ def main(out):
             return {"error": str(e)[:300], "image_agree": 0, "image_cosine": 0, "doc_agree": 0, "doc_cosine": 0}
         img = om.images(images)
         txt = np.stack([om.text(t) for t in texts])
+        print(variant, "image cosine", np.round((img * ref_img).sum(1), 4).tolist())
+        print(variant, "doc cosine", np.round((txt * ref_txt).sum(1), 4).tolist())
         return {
             "image_agree": float(((img @ om.cat_emb.T).argmax(1) == ref_icat).mean()),
             "image_cosine": float((img * ref_img).sum(1).min()),
