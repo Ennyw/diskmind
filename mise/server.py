@@ -3,9 +3,10 @@
 Only reachable from this computer. Every API call must carry the per-launch token embedded in the
 page, so other websites open in your browser can't talk to it.
 
-Autopilot (off by default, per folder): after a scan, files Mise is sure about are put away by
-themselves. Files it isn't sure about are left for you. Every autopilot run is in History and can
-be undone like any other.
+It looks after your everyday places by itself (Desktop, Downloads, Documents, Pictures, Videos, Music),
+so there's nothing to set up. "Keep it tidy" (off by default) puts away new files Mise is sure about once
+they've settled; files that were already there wait for "Tidy everything". Files it isn't sure about are
+left for you. Every run is in History and can be undone.
 """
 import io
 import json
@@ -57,9 +58,11 @@ def norm(p):
     return os.path.normcase(os.path.abspath(p))
 
 
-PLACES = ("Downloads", "Desktop", "Documents", "Pictures")
+PLACES = ("Downloads", "Desktop", "Documents", "Pictures", "Videos", "Music")
 FOLDER_IDS = {"Downloads": "374DE290-123F-4565-9164-39C4925E467B", "Desktop": "B4BFCC3A-DB2C-424C-B029-7FE99A87C641",
-              "Documents": "FDD39AD0-238F-46AF-ADB4-6C85480369C7", "Pictures": "33E28130-4E1E-4676-835A-98395C3BC3BB"}
+              "Documents": "FDD39AD0-238F-46AF-ADB4-6C85480369C7", "Pictures": "33E28130-4E1E-4676-835A-98395C3BC3BB",
+              "Videos": "18989B1D-99B5-455B-841C-AB7C74E4DDFC", "Music": "4BD8D571-6D19-48D3-BE97-422220080E43"}
+MEDIA = ("Pictures", "Videos", "Music")      # places that are already one kind of file
 
 
 def windows_folder(name):
@@ -106,28 +109,51 @@ def known_places():
     return out
 
 
+def place_kind(path):
+    """'Pictures', 'Videos' or 'Music' when path is that Windows folder, else None"""
+    for name in MEDIA:
+        p = place(name)
+        if p and norm(p) == norm(path):
+            return name
+    return None
+
+
 def watched():
     cfg = load_config()
-    if "watch" not in cfg:              # first run: the two folders that collect the most mess
-        cfg["watch"] = [p for p in (place("Downloads"), place("Desktop")) if p]
+    if "watch" not in cfg:              # first run: every everyday place, nothing to set up
+        cfg.update(watch=[p for p in known_places() if not core.protected(p)], places=2)
         save_config(cfg)
-    else:                               # 1.0.0 picked the empty home Desktop over the real OneDrive one: move it over
-        fixed = {}
-        for name in PLACES:
-            old, real = legacy_place(name), place(name)
-            if old and real and norm(old) != norm(real):
-                fixed[norm(old)] = real
-        if any(norm(p) in fixed for p in cfg["watch"] + cfg.get("autopilot", [])):
-            swap = lambda ps: list(dict.fromkeys(fixed.get(norm(p), p) for p in ps))
-            cfg["watch"] = swap(cfg["watch"])
-            if "autopilot" in cfg:
-                cfg["autopilot"] = swap(cfg["autopilot"])
-            save_config(cfg)
+    elif cfg.get("places") != 2:        # from 1.2 Mise looks after every everyday place you haven't turned off
+        skipped = {norm(p) for p in cfg.get("skipped", [])}
+        have = {norm(p) for p in cfg["watch"]}
+        cfg["watch"] += [p for p in known_places() if norm(p) not in have and norm(p) not in skipped and not core.protected(p)]
+        cfg.pop("autopilot", None)      # per-folder Autopilot became one "Keep it tidy" switch, which starts off:
+        cfg["keep_tidy"] = {"on": False, "since": 0}    # it now reaches more places, so you turn it on yourself
+        cfg["places"] = 2
+        save_config(cfg)
+    # 1.0.0 picked the empty home Desktop over the real OneDrive one: move it over
+    fixed = {}
+    for name in PLACES:
+        old, real = legacy_place(name), place(name)
+        if old and real and norm(old) != norm(real):
+            fixed[norm(old)] = real
+    if any(norm(p) in fixed for p in cfg["watch"] + cfg.get("autopilot", [])):
+        swap = lambda ps: list(dict.fromkeys(fixed.get(norm(p), p) for p in ps))
+        cfg["watch"] = swap(cfg["watch"])
+        if "autopilot" in cfg:
+            cfg["autopilot"] = swap(cfg["autopilot"])
+        save_config(cfg)
     return [p for p in cfg["watch"] if os.path.isdir(p)]
 
 
+def keep_tidy():
+    """(on, since): new files that arrive after 'since' are put away by themselves"""
+    k = load_config().get("keep_tidy") or {}
+    return bool(k.get("on")), float(k.get("since") or 0)
+
+
 def autopilot_on(path):
-    return norm(path) in {norm(p) for p in load_config().get("autopilot", [])}
+    return keep_tidy()[0]          # one switch for every place
 
 
 # ---------------------------------------------------------------- the desk: one entry per watched folder
@@ -191,7 +217,7 @@ def worker():
         f.update(status="scanning", stage="Starting", done=0, total=0, error=None, clock=clock)
         f["sig"] = signature(path)
         try:
-            plan = core.make_plan(path, progress=progress, use_ai=True)
+            plan = core.make_plan(path, progress=progress, use_ai=True, place_kind=place_kind(path))
             clock.update("Done")
             cfg = load_config()
             cfg["speeds"] = clock.learned()
@@ -206,8 +232,11 @@ def worker():
 
 def auto_put_away(f):
     now = time.time()
+    on, since = keep_tidy()
+    since = since if on else 0                   # only files that arrived after "Keep it tidy" was switched on
     stuck = f.setdefault("stuck", set())          # files Autopilot couldn't move; tried again once they change
-    moves = [dict(m, skip=bool(m.get("unsure")) or now - m["mtime"] < AUTO_MIN_AGE or (m["src"], m["size"], m["mtime"]) in stuck)
+    moves = [dict(m, skip=bool(m.get("unsure")) or now - m["mtime"] < AUTO_MIN_AGE or m.get("arrived", now) < since
+                  or (m["src"], m["size"], m["mtime"]) in stuck)
              for m in f["plan"]["moves"]]
     young = [m["mtime"] for m in moves if not m.get("unsure") and m["skip"]]
     f["retry_at"] = min(young) + AUTO_MIN_AGE + 1 if young else None     # come back once they've settled
@@ -425,7 +454,7 @@ class Handler(BaseHTTPRequestHandler):
                 folders = [summary(folder(p)) for p in paths]
             mine = {norm(x) for x in paths}
             places = [{"name": os.path.basename(p), "path": p} for p in known_places() if norm(p) not in mine]
-            return self.send_json({"folders": folders, "places": places, "memory": memory_stats(),
+            return self.send_json({"folders": folders, "places": places, "memory": memory_stats(), "keep_tidy": keep_tidy()[0],
                                    "events": [e for e in Desk.events if e["when"] > since], "now": time.time(),
                                    "busy": any(f["status"] in ("scanning", "queued") for f in folders)})
         if u.path == "/api/plan":
@@ -456,31 +485,27 @@ class Handler(BaseHTTPRequestHandler):
             why = core.protected(root)
             if why and data.get("on", True):
                 return self.fail(why)
+            watched()
             cfg = load_config()
-            cur = [p for p in cfg.get("watch", watched()) if norm(p) != norm(root)]
+            cur = [p for p in cfg.get("watch", []) if norm(p) != norm(root)]
+            skipped = [p for p in cfg.get("skipped", []) if norm(p) != norm(root)]
             if data.get("on", True):
                 cur.append(root)
-                cfg["watch"] = cur
+                cfg.update(watch=cur, skipped=skipped)
                 save_config(cfg)
                 enqueue(root, front=True)
             else:
-                cfg["watch"] = cur
-                cfg["autopilot"] = [p for p in cfg.get("autopilot", []) if norm(p) != norm(root)]
+                if norm(root) in {norm(p) for p in known_places()}:
+                    skipped.append(root)             # an everyday place you turned off stays off
+                cfg.update(watch=cur, skipped=skipped)
                 save_config(cfg)
                 Desk.folders.pop(norm(root), None)
             return self.send_json({"ok": True, "root": root})
-        if path == "/api/autopilot":
+        if path == "/api/autopilot":           # "Keep it tidy": one switch for every place, new files only
             cfg = load_config()
-            ap = [p for p in cfg.get("autopilot", []) if norm(p) != norm(root)]
-            if data.get("on"):
-                ap.append(root)
-            cfg["autopilot"] = ap
+            cfg["keep_tidy"] = {"on": bool(data.get("on")), "since": time.time()}
+            cfg.pop("autopilot", None)
             save_config(cfg)
-            if data.get("on"):
-                f = folder(root)
-                with Desk.lock:
-                    f.update(plan=None)
-                enqueue(root, front=True)          # put away what it's already sure about, now
             return self.send_json({"ok": True})
         if path == "/api/scan":
             if not os.path.isdir(root):

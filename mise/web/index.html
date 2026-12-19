@@ -15,12 +15,6 @@
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#folder"/></svg>
       <span>Mise</span>
     </div>
-    <nav class="nav" aria-label="Watched folders">
-      <ul class="pills" id="folders"></ul>
-      <button type="button" class="circle" id="add-folder" aria-label="Add a folder" title="Add a folder">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
-      </button>
-    </nav>
     <div class="top-right">
       <p class="status" id="side-status" aria-live="polite"></p>
       <button type="button" class="circle" id="open-history" aria-label="History" title="History">
@@ -54,8 +48,8 @@
 
 <dialog id="adder" aria-labelledby="adder-title">
   <form method="dialog" class="dlg">
-    <h2 id="adder-title">Add a folder</h2>
-    <p class="dlg-sub">Mise looks through it now and keeps watching for new files.</p>
+    <h2 id="adder-title">Add another folder</h2>
+    <p class="dlg-sub">Mise already looks after your everyday places. Add any other folder that collects a mess.</p>
     <div class="places" id="places"></div>
     <div class="paste">
       <label for="paste-path" class="sr-only">Folder path</label>
@@ -76,7 +70,7 @@
 <dialog id="history" aria-labelledby="history-title">
   <form method="dialog" class="dlg">
     <h2 id="history-title">History</h2>
-    <p class="dlg-sub">Everything Mise has tidied, by you or on Autopilot. Undo puts each file back exactly where it was.</p>
+    <p class="dlg-sub">Everything Mise has tidied, by you or by Keep it tidy. Undo puts each file back exactly where it was.</p>
     <ul class="runs" id="history-list"></ul>
     <div class="dlg-actions"><span class="grow"></span><button value="close" class="btn ghost">Done</button></div>
   </form>

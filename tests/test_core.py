@@ -459,14 +459,36 @@ class UserFolders(unittest.TestCase):
         with open(self.cfg, "w") as f:
             json.dump({"watch": [self.dl, self.empty], "autopilot": [self.empty]}, f)
         self.assertEqual(self.server.watched(), [self.dl, self.real])
-        self.assertEqual(self.server.load_config()["autopilot"], [self.real])
+        cfg = self.server.load_config()
+        self.assertNotIn("autopilot", cfg)                 # per-folder Autopilot became one "Keep it tidy" switch
+        self.assertFalse(cfg["keep_tidy"]["on"])           # it reaches more places now, so it starts off
 
-    def test_folders_you_chose_are_left_alone(self):
+    def test_folders_you_chose_are_kept_and_everyday_places_join_them(self):
         other = os.path.join(self.tmp, "Projects")
         os.makedirs(other)
         with open(self.cfg, "w") as f:
             json.dump({"watch": [other]}, f)
-        self.assertEqual(self.server.watched(), [other])
+        self.assertEqual(self.server.watched(), [other, self.dl, self.real])
+
+    def test_an_everyday_place_you_turned_off_stays_off(self):
+        with open(self.cfg, "w") as f:
+            json.dump({"watch": [self.dl], "skipped": [self.real]}, f)
+        self.assertEqual(self.server.watched(), [self.dl])
+
+    def test_keep_tidy_only_touches_files_that_arrive_after_it_is_on(self):
+        from mise import server
+        now = time.time()
+        moves = [{"src": "old.png", "dest": "Images/old.png", "mtime": now - 3600, "arrived": now - 3600, "size": 1, "unsure": False},
+                 {"src": "new.png", "dest": "Images/new.png", "mtime": now - 120, "arrived": now - 120, "size": 1, "unsure": False}]
+        f = {"path": self.dl, "name": "Downloads", "plan": {"moves": moves}}
+        with open(self.cfg, "w") as fh:
+            json.dump({"watch": [self.dl], "keep_tidy": {"on": True, "since": now - 600}}, fh)
+        seen = {}
+        with mock.patch.object(server.core, "apply", side_effect=lambda root, ms, **kw: seen.setdefault("ms", ms) and
+                               {"id": "x", "done": [m for m in ms if not m["skip"]], "failed": []}), \
+                mock.patch.object(server, "enqueue"):
+            server.auto_put_away(f)
+        self.assertEqual({m["src"]: m["skip"] for m in seen["ms"]}, {"old.png": True, "new.png": False})
 
     def test_known_places_has_no_repeats(self):
         self.assertEqual(self.server.known_places(), [self.dl, self.real])
@@ -693,6 +715,29 @@ class Naming(Base):
         core.group_projects(moves, self.root)
         self.assertEqual([m["dest"] for m in moves],
                          ["Design projects/Untitled-1/Untitled-1.psd", "Design projects/Untitled-1/Untitled-1.png"])
+
+
+class EverydayPlaces(Base):
+    def test_in_pictures_image_drawers_sit_at_the_top(self):
+        write(self.root, "Screenshot 2024-01-01.png", b"\x89PNG\r\n\x1a\n" + b"0" * 30)
+        write(self.root, "clip.mp4", b"v")
+        dests = sorted(m["dest"] for m in core.make_plan(self.root, use_ai=False, place_kind="Pictures")["moves"])
+        self.assertEqual(dests, ["Screenshots/Screenshot 2024-01-01.png", "Videos/clip.mp4"])
+
+    def test_videos_in_videos_and_music_in_music_stay_put(self):
+        write(self.root, "clip.mp4", b"v")
+        write(self.root, "song.mp3", b"a")
+        write(self.root, "notes.txt", b"n")
+        self.assertEqual(sorted(m["src"] for m in core.make_plan(self.root, use_ai=False, place_kind="Videos")["moves"]),
+                         ["notes.txt", "song.mp3"])
+        self.assertEqual(sorted(m["src"] for m in core.make_plan(self.root, use_ai=False, place_kind="Music")["moves"]),
+                         ["clip.mp4", "notes.txt"])
+
+    def test_plan_ids_match_their_position(self):
+        for n in ("a.mp4", "b.txt", "c.mp4", "d.pdf"):
+            write(self.root, n, n.encode())
+        ms = core.make_plan(self.root, use_ai=False, place_kind="Videos")["moves"]
+        self.assertEqual([m["id"] for m in ms], list(range(len(ms))))
 
 
 if __name__ == "__main__":

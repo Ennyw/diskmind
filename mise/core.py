@@ -304,8 +304,10 @@ def expected_work(by_size, use_ai):
     return {k: n for k, n in work.items() if n}
 
 
-def make_plan(root, progress=None, use_ai=True):
-    """propose a destination for every loose file in root; changes nothing on disk"""
+def make_plan(root, progress=None, use_ai=True, place_kind=None):
+    """propose a destination for every loose file in root; changes nothing on disk.
+    place_kind "Pictures", "Videos" or "Music" says root is that Windows folder: its own kind of file fits in
+    (Pictures/Screenshots rather than Pictures/Images/Screenshots; a video in Videos stays put)."""
     root = os.path.abspath(root)
     if not os.path.isdir(root):
         raise SortError(f"{root} isn't a folder")
@@ -361,13 +363,16 @@ def make_plan(root, progress=None, use_ai=True):
             continue
         taken.add(dest.lower())
         moves.append({"id": len(moves), "src": e.name, "dest": dest, "why": why, "kind": kind,
-                      "size": st.st_size, "mtime": st.st_mtime, "unsure": False, "cloud": cloud_only(st)})
+                      "size": st.st_size, "mtime": st.st_mtime, "unsure": False, "cloud": cloud_only(st),
+                      "arrived": max(st.st_mtime, getattr(st, "st_ctime", 0))})   # Windows ctime: when it landed here
     if use_ai:
         try:
             add_ai(root, moves, say)
         except ImportError as err:
             say(f"AI models unavailable ({err}); sorted by file type only", 0, 0)
     group_projects(moves, root)
+    if place_kind:
+        moves = fit_place(root, moves, place_kind)
     for m in moves:
         m["proposed"] = m["dest"]
     say("Done", len(files), len(files))
@@ -491,6 +496,25 @@ def group_projects(moves, root=None):
                 m["why"] = f"Design project: kept with its {len(ms) - 1} related file{'s' if len(ms) > 2 else ''}"
                 m["dest"] = d
                 m["unsure"] = False
+
+
+def fit_place(root, moves, kind):
+    """in Pictures, image drawers sit at the top (Pictures/Screenshots); in Videos and Music, files of that
+    kind are already home and stay put"""
+    home = {"Videos": "Videos", "Music": "Audio"}.get(kind)
+    out = []
+    for m in moves:
+        top = m["dest"].split("/")[0]
+        if home and top == home:
+            continue
+        if kind == "Pictures" and top == "Images":
+            folder = m["dest"].rsplit("/", 1)[0].split("/", 1)[1] if m["dest"].count("/") >= 2 else "Other images"
+            taken = {x["dest"].lower() for x in out}
+            m["dest"] = unique_dest(root, folder, m["dest"].rsplit("/", 1)[1], taken) or m["dest"]
+        out.append(m)
+    for i, m in enumerate(out):
+        m["id"] = i
+    return out
 
 
 # ---------------------------------------------------------------- applying and undoing

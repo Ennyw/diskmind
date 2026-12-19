@@ -78,7 +78,7 @@ $("theme").onclick = () => setTheme(document.documentElement.dataset.theme === "
 // ---------------------------------------------------------------- state
 const S = {
   desk: null, since: Date.now() / 1000,
-  root: localStorage.getItem("mise-root"), // the folder on screen
+  root: null,                              // the place on screen; null is the home screen
   moves: null, scanned: null,             // its plan, and which scan it came from
   dirty: false, open: new Set(), busy: false,
 };
@@ -93,10 +93,10 @@ async function refresh() {
     const d = await api("/api/desk?since=" + S.since);
     S.desk = d;
     for (const e of d.events) {
-      toast(`Autopilot tidied ${plural(e.files, "file")} in ${e.name}.`, { action: { label: "Undo", run: () => undo([e.id]) }, ms: 12000 });
+      toast(`Put away ${plural(e.files, "new file")} in ${e.name}.`, { action: { label: "Undo", run: () => undo([e.id]) }, ms: 12000 });
       S.since = Math.max(S.since, e.when);
     }
-    if (!current()) select((d.folders.find((f) => f.loose) || d.folders[0] || {}).path || null, true);
+    if (S.root && !current()) select(null, true);
     renderSide();
     await syncMain();
   } catch (e) {
@@ -109,29 +109,15 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 // ---------------------------------------------------------------- folder pills
 function renderSide() {
   const d = S.desk;
-  const key = JSON.stringify([d.folders.map((f) => [f.path, f.name, f.status, f.loose, f.unsure, f.autopilot]), S.root]);
-  if ($("folders").dataset.k !== key) {
-    $("folders").dataset.k = key;
-    $("folders").replaceChildren(...d.folders.map((f) => {
-      const busy = f.status === "scanning" || f.status === "queued" || f.status === "waiting";
-      return h("li", {}, h("button", {
-        type: "button", class: "pill", "aria-current": String(f.path === S.root), title: f.path + (f.autopilot ? "\nAutopilot is on" : ""),
-        onclick: () => { if (f.path !== S.root && leaveOk()) select(f.path); },
-      }, folderIcon(), f.name,
-        busy ? h("span", { class: "spin", "aria-label": "Looking" }) : f.loose ? h("span", { class: "n" + (f.unsure ? " call" : "") }, f.loose) : null));
-    }));
-  }
   const scanning = d.folders.find((f) => f.status === "scanning");
-  const pilots = d.folders.filter((f) => f.autopilot).length;
   $("side-status").textContent = scanning
     ? `${scanning.name}: ${scanning.left ? scanning.left.toLowerCase() : (scanning.stage || "looking").toLowerCase()}`
-    : d.folders.length ? `Watching ${plural(d.folders.length, "folder")}` + (pilots ? `, ${pilots} on Autopilot` : "") : "";
+    : d.keep_tidy ? "Keeping everything tidy" : "";
 }
 
 const leaveOk = () => !S.dirty || confirm("Leave without tidying? The changes you made here will be lost.");
 function select(path, quiet = false) {
   S.root = path;
-  if (path) localStorage.setItem("mise-root", path);
   S.moves = null; S.scanned = null; S.dirty = false; S.open.clear();
   closePop();
   if (!quiet) { renderSide(); syncMain(); scrollTo(0, 0); }
@@ -140,7 +126,7 @@ function select(path, quiet = false) {
 // ---------------------------------------------------------------- main
 async function syncMain() {
   const f = current();
-  if (!f) return renderWelcome();
+  if (!f) return renderHome();
   if (f.status === "ready" && f.scanned !== S.scanned && !S.dirty && !S.busy) {
     try {
       const plan = await api("/api/plan?root=" + encodeURIComponent(f.path));
@@ -152,7 +138,7 @@ async function syncMain() {
     S.moves = []; S.scanned = f.scanned;
   }
   // only rebuild when something visible changed, so clicks, focus and hover survive the polling
-  const key = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.left, f.error, f.autopilot, S.scanned, S.moves && S.moves.length,
+  const key = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.left, f.error, S.desk.keep_tidy, S.scanned, S.moves && S.moves.length,
     S.desk.folders.map((x) => [x.path, x.loose])]);
   if (key !== S.drawn) renderMain();
 }
@@ -169,8 +155,8 @@ const two = (n) => String(n).padStart(2, "0");
 
 function renderMain() {
   const f = current();
-  if (!f) return renderWelcome();
-  S.drawn = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.left, f.error, f.autopilot, S.scanned, S.moves && S.moves.length,
+  if (!f) return renderHome(true);
+  S.drawn = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.left, f.error, S.desk.keep_tidy, S.scanned, S.moves && S.moves.length,
     S.desk.folders.map((x) => [x.path, x.loose])]);
   const main = $("main");
   if (!S.moves) return main.replaceChildren(scanningDesk(f));
@@ -178,15 +164,17 @@ function renderMain() {
   const kids = [h("div", { class: "desk" }, leftCol(f), rightCol(f)), drawers(),
     h("p", { class: "foot" },
       h("span", {}, "Open a drawer to see its files. Click a file to rename it or send it elsewhere, or drag it onto another drawer."),
-      h("button", { type: "button", class: "link", onclick: () => watch(f.path, false) }, "Stop watching this folder"))];
+      h("button", { type: "button", class: "link", onclick: () => watch(f.path, false) }, `Stop looking after ${f.name}`))];
   main.replaceChildren(...kids.filter(Boolean));
 }
 
 function headline(a, b) { return h("h1", { class: "headline" }, h("span", {}, a), h("span", { class: "mute" }, b)); }
 
 function whereBtn(f) {
-  return h("button", { type: "button", class: "where", title: "Show in Explorer", onclick: () => api("/api/open", { root: f.path }).catch(fail) },
-    h("span", {}, f.path), icon(ICON.open));
+  return h("span", { class: "r-nav" },
+    h("button", { type: "button", class: "back", onclick: () => { if (leaveOk()) select(null); } }, s("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, s("path", { d: "M10 3.5 5.5 8 10 12.5" })), "Everything"),
+    h("button", { type: "button", class: "where", title: "Show in Explorer", onclick: () => api("/api/open", { root: f.path }).catch(fail) },
+      h("span", {}, f.path), icon(ICON.open)));
 }
 
 function leftCol(f) {
@@ -244,7 +232,7 @@ function rightCol(f) {
       tidyBtn),
     h("p", { class: "sub" }, `Going into ${plural(drawersN, "drawer")}.`, ask.length ? " " : "", ask.length ? h("span", { class: "call" }, `${ask.length} ${ask.length === 1 ? "needs" : "need"} you.`) : ""),
     flow(),
-    h("div", { class: "duo" }, orangeTile(ask), pilotTile(f)));
+    h("div", { class: "duo" }, orangeTile(ask), keepTile()));
 }
 
 function orangeTile(ask) {
@@ -277,16 +265,17 @@ function orangeTile(ask) {
     h("p", { class: "note" }, "Check the drawers below if you like, or just tidy."));
 }
 
-function pilotTile(f) {
-  const sw = h("input", { type: "checkbox", role: "switch", checked: f.autopilot ? true : null, "aria-label": `Autopilot for ${f.name}` });
-  sw.onchange = () => setPilot(f, sw.checked);
+function keepTile() {
+  const on = !!S.desk.keep_tidy;
+  const sw = h("input", { type: "checkbox", role: "switch", checked: on ? true : null, "aria-label": "Keep it tidy" });
+  sw.onchange = () => setKeep(sw.checked);
   return h("section", { class: "tile accent yellow" },
-    h("span", { class: "label" }, "Autopilot"),
+    h("span", { class: "label" }, "Keep it tidy"),
     h("label", { class: "switch corner" }, sw, h("span", { class: "track", "aria-hidden": "true" })),
-    h("span", { class: "big thin" }, f.autopilot ? "On" : "Off"),
-    h("p", { class: "note" }, f.autopilot
-      ? `New files in ${f.name} that Mise is sure about get tidied 45 seconds after they land. The rest wait for you.`
-      : "Turn it on and files Mise is sure about get tidied by themselves. Every run can be undone."));
+    h("span", { class: "big thin" }, on ? "On" : "Off"),
+    h("p", { class: "note" }, on
+      ? "New files Mise is sure about get put away about a minute after they land, everywhere. The rest wait for you."
+      : "Turn it on and new files put themselves away from now on. Files already here wait for you. Everything can be undone."));
 }
 
 function scanningDesk(f) {
@@ -320,19 +309,109 @@ function cleanDesk(f) {
           h("span", { class: "label" }, "Next up"), h("span", { class: "corner" }, icon(ICON.next)),
           h("span", { class: "big" }, next.name), h("p", { class: "note" }, `${plural(next.loose, "loose file")} waiting`))
           : h("section", { class: "tile accent orange" }, h("span", { class: "label" }, "Watching"), h("span", { class: "corner" }, icon(ICON.auto)),
-            h("span", { class: "big" }, "All folders tidy"), h("p", { class: "note" }, "Mise checks every few seconds. You can close this tab.")),
-        pilotTile(f)),
-      h("p", { class: "foot" }, h("button", { type: "button", class: "link", onclick: () => watch(f.path, false) }, "Stop watching this folder"))));
+            h("span", { class: "big" }, "Everything is tidy"), h("p", { class: "note" }, "Mise checks every few seconds. You can close it.")),
+        keepTile()),
+      h("p", { class: "foot" }, h("button", { type: "button", class: "link", onclick: () => watch(f.path, false) }, `Stop looking after ${f.name}`))));
 }
 
-function renderWelcome() {
-  if (S.drawn === "welcome") return;
-  S.drawn = "welcome";
-  $("main").replaceChildren(h("div", { class: "welcome" },
-    folderIcon(),
-    headline("Which folder", "always ends up a mess?"),
-    h("p", {}, "Point Mise at it. It reads every loose file with AI that runs on this computer, works out where each one belongs, and keeps watching for new ones."),
-    h("button", { type: "button", class: "btn primary big", onclick: openAdder }, "Add a folder")));
+// ---------------------------------------------------------------- home: every place at once, one button
+const busyF = (f) => f.status === "scanning" || f.status === "queued" || f.status === "waiting" || (!f.status && !f.error);
+function renderHome(force = false) {
+  const d = S.desk;
+  if (!d) return;
+  const fs = d.folders;
+  const key = JSON.stringify(["home", d.keep_tidy, S.busy, fs.map((f) => [f.path, f.status, f.loose, f.sure, f.unsure, f.done, f.total, f.left, f.error, f.created])]);
+  if (!force && S.drawn === key) return;
+  S.drawn = key;
+  const looking = fs.filter(busyF), ready = fs.filter((f) => f.loose);
+  const loose = ready.reduce((a, f) => a + f.loose, 0);
+  const sure = ready.reduce((a, f) => a + f.sure, 0);
+  const ask = ready.reduce((a, f) => a + f.unsure, 0);
+  const firstLook = looking.length && !ready.length && fs.every((f) => !f.created);
+
+  let left;
+  if (firstLook) {
+    const f = looking.find((x) => x.status === "scanning") || looking[0];
+    const n = f.total ? Math.round((f.done / f.total) * 100) : null;
+    const bar = h("div", { class: "bar" + (n == null ? " loop" : "") }, h("span"));
+    if (n != null) bar.firstChild.style.width = n + "%";
+    left = [h("p", { class: "bignum thin" }, fs.length - looking.length, h("span", { class: "unit mute" }, `of ${plural(fs.length, "place")} looked at`)),
+      h("p", { class: "sub" }, `Looking through ${f.name}. ${f.stage ? f.stage + "." : ""}`),
+      h("div", { class: "tile" }, bar),
+      f.left ? h("p", { class: "sub mute eta", "aria-live": "polite" }, `${f.left}.`) : null];
+  } else {
+    const first = ready.find((f) => f.unsure);
+    const btn = !sure && first && !S.busy
+      ? h("button", { type: "button", class: "btn primary big", onclick: () => select(first.path) }, ask === 1 ? "Choose for it" : `Choose for ${ask}`)
+      : h("button", { type: "button", class: "btn primary big", id: "tidy", disabled: !sure || S.busy ? true : null, onclick: tidyAll,
+        title: ask ? "Files Mise isn't sure about stay put until you choose." : null },
+        S.busy ? "Tidying" : sure ? `Tidy ${plural(sure, "file")}` : "Tidy");
+    const where = list(ready.map((f) => f.name));
+    left = [h("div", { class: "big-row" },
+        h("p", { class: "bignum thin" }, loose, h("span", { class: "unit mute" }, loose === 1 ? "loose file" : "loose files")), btn),
+      h("p", { class: "sub" }, loose ? `In ${where}.` : looking.length ? "Still looking through the rest." : "Nothing loose anywhere.",
+        ask ? " " : "", ask ? h("span", { class: "call" }, `${ask} ${ask === 1 ? "needs" : "need"} you.`) : "")];
+  }
+
+  const rows = fs.map((f) => {
+    const busy = busyF(f);
+    const strip = h("span", { class: "strip", "aria-hidden": "true" }, (f.pile || []).slice(0, 5).map((p) => {
+      const box = h("div", { class: "th" });
+      if (p.img) {
+        const img = h("img", { src: thumbUrl(f.path, p.id), alt: "", loading: "lazy", draggable: "false" });
+        img.onerror = () => img.replaceWith(h("span", { class: "ext" }, p.ext));
+        box.append(img);
+      } else box.append(h("span", { class: "ext" }, p.ext));
+      return box;
+    }));
+    const state = f.status === "error" ? h("span", { class: "count err", title: f.error }, "Couldn't read")
+      : busy ? h("span", { class: "count" }, h("span", { class: "spin", "aria-hidden": "true" }), f.status === "scanning" ? " Looking" : " Waiting")
+      : f.loose ? h("span", { class: "count" + (f.unsure ? " call" : "") }, plural(f.loose, "file"))
+      : h("span", { class: "count ok" }, "Tidy");
+    return h("div", { class: "drawer" }, h("button", { type: "button", class: "drawer-row spot", title: f.path, onclick: () => select(f.path) },
+      folderIcon(), h("span", { class: "path" }, f.name), strip, state, chevron()));
+  });
+
+  $("main").replaceChildren(h("div", { class: "home" },
+    h("div", { class: "desk" },
+      h("div", { class: "left" }, headline("Every file", "in its place"),
+        h("p", { class: "lede" }, "Mise looks after your Desktop, Downloads, Documents, Pictures, Videos and Music by itself. It works out where every loose file belongs with AI that runs on this computer.")),
+      h("div", { class: "right" }, ...left,
+        h("div", { class: "duo" }, askTile(ready, ask, sure), keepTile()))),
+    h("section", { class: "drawers-sec" },
+      h("h2", { class: "sec-title" }, "Places", h("span", { class: "aside" }, "Open one to see where each file is going")),
+      h("div", { class: "tile drawers" }, rows)),
+    h("p", { class: "foot" },
+      h("span", {}, "Nothing is ever deleted, and every tidy can be undone from History."),
+      h("button", { type: "button", class: "link", onclick: openAdder }, "Add another folder"))));
+}
+
+function askTile(ready, ask, sure) {
+  const first = ready.find((f) => f.unsure);
+  if (first) return h("button", { type: "button", class: "tile accent orange", onclick: () => select(first.path) },
+    h("span", { class: "label" }, "Needs you"), h("span", { class: "corner" }, icon(ICON.ask)),
+    h("span", { class: "big thin" }, ask),
+    h("p", { class: "note" }, `${ask === 1 ? "A file" : "Files"} Mise isn't sure about. ${sure ? "Tidy the rest now and answer these whenever you like." : "Choose where they go."}`));
+  return h("section", { class: "tile accent orange" },
+    h("span", { class: "label" }, ready.length ? "Nothing to ask" : "All tidy"), h("span", { class: "corner" }, icon(ICON.auto)),
+    h("span", { class: "big" }, ready.length ? "Mise is sure about every file" : "Nothing loose"),
+    h("p", { class: "note" }, ready.length ? "Open a place to check first if you like, or just tidy." : "New files show up here the moment they land."));
+}
+
+async function tidyAll() {
+  if (S.busy) return;
+  S.busy = true;
+  renderHome(true);
+  try {
+    const r = await api("/api/apply-all", {});
+    const n = r.runs.reduce((a, x) => a + x.files, 0);
+    if (n) toast(`Tidied ${plural(n, "file")}` + (r.runs.length > 1 ? ` in ${plural(r.runs.length, "place")}.` : "."),
+      { action: { label: "Undo", run: () => undo(r.runs.map((x) => x.id)) }, ms: 15000 });
+    for (const e of r.errors) toast(e, { error: true });
+  } catch (e) { fail(e); }
+  S.busy = false;
+  S.drawn = null;
+  refresh();
 }
 
 // ---------------------------------------------------------------- groups shared by the flow, the tiles and the drawer list
@@ -519,11 +598,12 @@ async function tidy() {
   refresh();
 }
 
-async function setPilot(f, on) {
+async function setKeep(on) {
   try {
-    await api("/api/autopilot", { root: f.path, on });
-    toast(on ? `Autopilot is on for ${f.name}.` : `Autopilot is off for ${f.name}.`, { ms: 5000 });
-    if (on) { S.dirty = false; S.scanned = null; }
+    await api("/api/autopilot", { on });
+    S.desk.keep_tidy = on;
+    toast(on ? "Keep it tidy is on. New files will put themselves away." : "Keep it tidy is off.", { ms: 5000 });
+    S.drawn = null;
     refresh();
   } catch (e) { fail(e); }
 }
@@ -543,8 +623,8 @@ async function watch(path, on) {
   try {
     const r = await api("/api/watch", { root: path, on });
     if (on) { $("adder").close(); select(r.root || path, true); }
-    else { S.root = null; localStorage.removeItem("mise-root"); }
-    toast(on ? `Added ${path.split(/[\\/]/).filter(Boolean).pop() || path}. Mise is looking through it now.` : `Mise stopped watching ${path.split(/[\\/]/).filter(Boolean).pop()}.`);
+    else S.root = null;
+    toast(on ? `Added ${path.split(/[\\/]/).filter(Boolean).pop() || path}. Mise is looking through it now.` : `Mise stopped looking after ${path.split(/[\\/]/).filter(Boolean).pop()}.`);
     S.moves = null;
     refresh();
   } catch (e) { fail(e); }
@@ -572,7 +652,6 @@ function openAdder() {
   $("adder").showModal();
   browseTo("");
 }
-$("add-folder").onclick = openAdder;
 $("browser-use").onclick = () => watch(browsePath, true);
 const pasteGo = () => { const v = $("paste-path").value.trim().replace(/^"|"$/g, ""); if (v) watch(v, true); };
 $("paste-go").onclick = pasteGo;
@@ -583,7 +662,7 @@ async function loadHistory() {
   let runs = [];
   try { runs = (await api("/api/history")).runs; } catch (e) { return fail(e); }
   $("history-list").replaceChildren(...(runs.length ? runs.map((r) => h("li", {},
-    h("span", { class: "what" }, `${plural(r.files, "file")} tidied ${ago(r.when)}`, r.auto ? h("span", { class: "tag" }, "Autopilot") : null),
+    h("span", { class: "what" }, `${plural(r.files, "file")} tidied ${ago(r.when)}`, r.auto ? h("span", { class: "tag" }, "By itself") : null),
     h("span", { class: "where2" }, r.root),
     h("span", { class: "act" }, r.undone ? h("span", { class: "gone" }, "Undone") : h("button", { type: "button", class: "btn ghost", onclick: () => undo([r.id]) }, "Undo"))))
     : [h("li", { class: "none" }, "Nothing yet. Whatever Mise tidies shows up here, ready to undo.")]));
@@ -671,7 +750,7 @@ $("pop").addEventListener("keydown", (e) => {
 document.addEventListener("mousedown", (e) => { if (!$("pop").hidden && !$("pop").contains(e.target)) { saveName(); closePop(); } });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("pop").hidden) { closePop(); return; }
-  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !document.querySelector("dialog[open]")) { e.preventDefault(); tidy(); }
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !document.querySelector("dialog[open]")) { e.preventDefault(); current() ? tidy() : tidyAll(); }
 });
 window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0 (2026-12-19)
+
+**Nothing to set up. One button.**
+
+- Mise now finds your everyday places by itself: Desktop, Downloads, Documents, Pictures, Videos and
+  Music, wherever Windows keeps them (OneDrive included). No more adding folders. Places Mise must not
+  sort, like a code project, are skipped quietly.
+- A new home screen shows every loose file on your PC at once, with one **Tidy everything** button.
+  Open any place to check where each file is going first, if you like.
+- Per-folder Autopilot is now one **Keep it tidy** switch. It only puts away files that arrive after you
+  turn it on; files already there wait for *Tidy everything*. It starts off, including for anyone who
+  had Autopilot on, because it now reaches more places.
+- In Pictures, image drawers sit at the top (`Pictures\Screenshots`, not `Pictures\Images\Screenshots`).
+  Videos already in Videos and music already in Music stay put.
+- A place you stop looking after stays off, even though it's an everyday place. *Add another folder*
+  is still there, at the bottom.
+
 ## 1.2.0 (2026-12-19)
 
 **Names that read like a person wrote them.**

@@ -6,7 +6,7 @@
 
 **AI that tidies your files, on your PC instead of in the cloud.**
 
-Mise watches your Downloads and Desktop, looks inside every new file with two AI models that run on your own computer, and puts each one where it belongs. It learns how you like things. Nothing is uploaded, nothing is deleted, and every move can be undone.
+Mise looks after your Desktop, Downloads, Documents, Pictures, Videos and Music by itself, with nothing to set up. It looks inside every loose file with two AI models that run on your own computer, and puts each one where it belongs. It learns how you like things. Nothing is uploaded, nothing is deleted, and every move can be undone.
 
 [![Download for Windows](https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-Mise--Setup.exe-111111?style=for-the-badge)](https://github.com/Ennyw/mise/releases/latest/download/Mise-Setup.exe)
 [![Watch the film](https://img.shields.io/badge/%E2%96%B6%20Watch%20the%2048%20second%20film-555555?style=for-the-badge)](docs/Mise-launch.mp4)
@@ -36,7 +36,8 @@ Your Downloads folder is a pile because sorting it is boring, and file-type rule
 | **Understands content** | Images are sorted into screenshots, photos, memes, characters and avatars, logos, artwork, thumbnails, product shots, backgrounds and photos of documents. Documents into invoices, CVs, tickets, bank letters, coursework, scripts and more. |
 | **Learns from you** | Move a file to a different drawer and Mise remembers. After a few examples, a classifier trained on your choices sorts the next ones your way. It trains on your PC in a fraction of a second. |
 | **Names things properly** | `download (2).png` becomes `Website screenshot, 14 Dec 2026.png`. `document (3).pdf` becomes `Train ticket, 5 Dec 2026.pdf`. Good names, and camera names like `IMG_1234`, are left alone. |
-| **Autopilot** | Turn it on for a folder and new files Mise is sure about put themselves away. Files it isn't sure about wait for you, with its three best guesses as one-click answers. |
+| **One button** | Every loose file on your PC, in one place. *Tidy everything* puts away the ones Mise is sure about; the rest wait for you, with its three best guesses as one-click answers. |
+| **Keep it tidy** | One switch. From then on, new files Mise is sure about put themselves away. Files that were already there wait for you. |
 | **Can't lose a file** | It never deletes or overwrites, records every tidy before the first move, and undoes anything, even after a crash. [Details below.](#built-so-it-cant-lose-a-file) |
 
 ## How the AI works
@@ -81,9 +82,9 @@ On a real 244-file, 1.2 GB desktop folder, Mise sorted everything into 60 folder
 |---|---|
 | Delete anything | Duplicates go to a drawer you check yourself |
 | Overwrite anything | Clashing names get a number: `notes (2).txt` |
-| Move a file you didn't approve | Nothing moves until you click Tidy, unless you turned Autopilot on for that folder, and even then only files it's sure about that have sat untouched for 45 seconds |
+| Move a file you didn't approve | Nothing moves until you click Tidy, unless you turned on Keep it tidy, and even then only new files it's sure about that have sat untouched for 45 seconds |
 | Leave a half-finished mess | The undo record is written before the first file moves, so even a crash or power cut can be undone. If a move fails during a tidy you started, everything already moved goes back |
-| Get stuck on a file you're using | Autopilot leaves files that are open in another program where they are and tidies the rest |
+| Get stuck on a file you're using | Keep it tidy leaves files that are open in another program where they are and tidies the rest |
 | Act on stale information | If a file changed since the scan, Mise refuses to move it |
 | Touch what isn't loose | Folders, shortcuts, hidden and system files, and downloads still in progress stay where they are |
 | Break Windows or a program | It refuses Windows, Program Files and app-data folders, the top of your Windows drive, program folders and code projects, and keeps every new path short enough for Windows |
@@ -113,7 +114,7 @@ python -m mise
 
 From source, Mise runs the original models with PyTorch, downloading them once (about 700 MB). To run the converted ONNX versions instead (no PyTorch needed), unzip `mise-models.zip` from the [latest release](https://github.com/Ennyw/mise/releases/latest) into `~/.mise/models` and `pip install onnxruntime tokenizers`. Without any AI packages Mise still works, sorting by file type.
 
-`python -m mise shortcut` adds it to the Start Menu and Desktop. To try it on fake files first: `python demo/make_demo.py "C:\Temp\Messy Downloads"`, then *Add a folder*.
+`python -m mise shortcut` adds it to the Start Menu and Desktop. To try it on fake files first: `python demo/make_demo.py "C:\Temp\Messy Downloads"`, then *Add another folder* at the bottom of the home screen.
 
 <details>
 <summary><b>Command line</b></summary>
@@ -138,7 +139,7 @@ Add `--no-ai` to `plan` or `apply` to sort by file type only. Set `MISE_HOME` to
 
 **What if it gets something wrong?** Change it before tidying with one click, or undo afterwards. Either way Mise learns from the correction.
 
-**Which folders does it touch?** Only the ones you watch (Downloads and Desktop to start with), and only loose files at the top of them. It creates subfolders there and moves files into them.
+**Which folders does it touch?** Your everyday places (Desktop, Downloads, Documents, Pictures, Videos, Music) plus any you add, and only loose files at the top of them. Open a place and choose *Stop looking after* to leave it out. In Pictures, image drawers sit at the top (Pictures\Screenshots), and videos in Videos or music in Music stay put. It creates subfolders there and moves files into them.
 
 **Why "Mise"?** From *mise en place*, the kitchen habit of having everything in its place before you start.
 
@@ -157,7 +158,7 @@ Add `--no-ai` to `plan` or `apply` to sort by file type only. Set `MISE_HOME` to
 mise/
   core.py        planning, safe apply, rollback, undo, history, learning (standard library only)
   ai.py          CLIP + MiniLM on ONNX Runtime or PyTorch, and the classifier that learns from you
-  server.py      local app server on 127.0.0.1: folder watcher, scan queue, Autopilot, per-launch token
+  server.py      local app server on 127.0.0.1: folder watcher, scan queue, Keep it tidy, per-launch token
   window.py      the app window, one copy at a time, shortcuts
   selftest.py    end-to-end check every release runs: AI, tidy, undo
   web/           the interface: plain HTML, CSS and JavaScript, no build step, nothing from a CDN
