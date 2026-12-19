@@ -6,5 +6,4 @@ pillow>=10
 pillow-heif>=0.16
 pypdf>=4
 python-docx>=1.1
-scikit-learn>=1.4
 numpy>=1.26

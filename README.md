@@ -4,61 +4,101 @@
 
 # Mise
 
-**Every file in its place, without lifting a finger.**
-Mise watches your Downloads and Desktop, looks inside each new file with AI that runs on your own computer, and puts it where it belongs. Every move can be undone.
+**AI that tidies your files, on your PC instead of in the cloud.**
 
-Free and open source. Nothing is uploaded: after a one-time model download it works offline.
+Mise watches your Downloads and Desktop, looks inside every new file with two AI models that run on your own computer, and puts each one where it belongs. It learns how you like things. Nothing is uploaded, nothing is deleted, and every move can be undone.
 
-[![Watch the launch film](https://img.shields.io/badge/%E2%96%B6%20Watch%20the%2048%20second%20film-111111?style=for-the-badge)](docs/Mise-launch.mp4)
-[![Try it](https://img.shields.io/badge/Try%20it-python%20--m%20mise-555555?style=for-the-badge)](#try-it)
+[![Download for Windows](https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-Mise--Setup.exe-111111?style=for-the-badge)](https://github.com/Ennyw/mise/releases/latest/download/Mise-Setup.exe)
+[![Watch the film](https://img.shields.io/badge/%E2%96%B6%20Watch%20the%2048%20second%20film-555555?style=for-the-badge)](docs/Mise-launch.mp4)
 
 [![tests](https://github.com/Ennyw/mise/actions/workflows/ci.yml/badge.svg)](https://github.com/Ennyw/mise/actions/workflows/ci.yml)
-![python](https://img.shields.io/badge/python-3.10%2B-black)
-![runs offline](https://img.shields.io/badge/runs-offline-black)
+[![windows app](https://github.com/Ennyw/mise/actions/workflows/release.yml/badge.svg)](https://github.com/Ennyw/mise/actions/workflows/release.yml)
+![on-device AI](https://img.shields.io/badge/AI-on--device-black)
+![works offline](https://img.shields.io/badge/works-offline-black)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-black)
 ![license](https://img.shields.io/badge/license-MIT-black)
 
-<a href="docs/Mise-launch.mp4"><img src="docs/launch-preview.gif" alt="From the launch film: a pile of 244 files sweeps into seven drawers while a counter of loose files drops to two" width="760"></a>
+<a href="docs/Mise-launch.mp4"><img src="docs/launch-preview.gif" alt="From the launch film: a pile of 244 files streams into seven drawers while a counter of loose files drops to two" width="760"></a>
 
 <sub>From the launch film: 244 files put away in seconds. Click for the whole film, with sound. Every file name in it is made up.</sub>
 
-[What it does](#what-it-does) · [Safety](#what-it-will-never-do) · [Try it](#try-it) · [How it decides](#how-it-decides) · [Under the hood](#under-the-hood)
+[Why Mise](#why-mise) · [How the AI works](#how-the-ai-works) · [Safety](#built-so-it-cant-lose-a-file) · [Install](#install) · [FAQ](#faq) · [Under the hood](#under-the-hood)
 
 </div>
 
-The name comes from *mise en place*, the kitchen habit of having everything in its place before you start.
+## Why Mise
 
-![Mise in dark mode: 27 loose files in Downloads flowing into 9 drawers, the newest image, one file that needs a decision and the Autopilot switch](docs/flow.jpg)
-
-## What it does
-
-- **Watches for you.** Mise keeps an eye on Downloads and Desktop (or any folder you add) and scans new files as they land. Half-finished downloads and hidden system files are ignored.
-- **Autopilot, if you want it.** Turn it on per folder and files Mise is sure about get put away by themselves, once they've sat untouched for 45 seconds. Files it isn't sure about wait for you. Each autopilot run shows up with an Undo button and in History.
-- **Reads images.** A local [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) model sorts pictures into screenshots, photos, logos, artwork, memes, thumbnails, product shots and photos of documents.
-- **Reads documents.** Text from PDFs, Word files and notes is matched with [MiniLM](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) to invoices, CVs, tickets, bank letters, school work, scripts and more.
-- **Fixes useless names.** `download (2).png` becomes `2026-12-14 website screenshot.png`, and `document (3).pdf` becomes `2026-12-05 Train ticket.pdf`. Good names are left alone.
-- **Keeps design projects together.** `logo.psd` and its exports `logo.png` and `logo.jpg.png` land in one project folder instead of being split by file type.
-- **Finds exact duplicates** by content, keeps the original, and sets the copies aside in a `_Duplicates` drawer for you to check. Nothing is deleted.
-- **Learns from you.** When you move a file to a different drawer before putting things away, Mise remembers and sorts similar files your way next time.
-- **Asks only when it has to.** Files it isn't sure about are listed under *Needs you*, each with its three best guesses as one-click buttons. They stay where they are until you choose.
-
-![Drawers open to show each file, its new name and why it's going there](docs/drawers.jpg)
-
-## What it will never do
+Your Downloads folder is a pile because sorting it is boring, and file-type rules can't tell a screenshot from a holiday photo or an invoice from a CV. Mise can, because it reads what's inside.
 
 | | |
 |---|---|
+| **On-device AI** | Two compact models run on your processor through ONNX Runtime. No account, no API key, no cloud, no graphics card needed. The installer brings everything, so it works offline from the first minute. |
+| **Understands content** | Images are sorted into screenshots, photos, memes, logos, artwork, thumbnails, product shots and photos of documents. Documents into invoices, CVs, tickets, bank letters, coursework, scripts and more. |
+| **Learns from you** | Move a file to a different drawer and Mise remembers. After a few examples, a classifier trained on your choices sorts the next ones your way. It trains on your PC in a fraction of a second. |
+| **Names things properly** | `download (2).png` becomes `2026-12-14 website screenshot.png`. `document (3).pdf` becomes `2026-12-05 Train ticket.pdf`. Good names are left alone. |
+| **Autopilot** | Turn it on for a folder and new files Mise is sure about put themselves away. Files it isn't sure about wait for you, with its three best guesses as one-click answers. |
+| **Can't lose a file** | It never deletes or overwrites, records every tidy before the first move, and undoes anything, even after a crash. [Details below.](#built-so-it-cant-lose-a-file) |
+
+## How the AI works
+
+```mermaid
+flowchart LR
+  A[New file] --> B{Exact copy<br>of another?}
+  B -- yes --> D[Duplicates drawer]
+  B -- no --> C{What kind?}
+  C -- image --> E[CLIP ViT-B/32<br>looks at the picture]
+  C -- document --> F[Text extracted<br>from PDF, Word, notes] --> G[MiniLM reads<br>the meaning]
+  C -- anything else --> H[Drawer by file type]
+  E --> I{Your own classifier<br>at least 60% sure?}
+  G --> I
+  I -- yes --> J[Your drawer]
+  I -- no --> K{Model confident?}
+  K -- yes --> L[Best drawer<br>and a better name]
+  K -- no --> M[Needs you:<br>three one-click guesses]
+```
+
+1. **Zero-shot image understanding.** [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) turns a picture into an embedding: a list of numbers that captures what it shows. Mise compares that with embeddings of short descriptions such as *"a screenshot of a website"* or *"a meme with text on top of a picture"*, and the closest description wins. No training on your files is needed for this. The same trick finds a one-word subject (*sunset*, *invoice*, *dog*) for naming.
+2. **Semantic document understanding.** Text from the first pages of a PDF, Word file or note is embedded with [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) and matched against descriptions of each kind of document. The title for the new name comes from the document itself.
+3. **Few-shot learning from your corrections.** Every file you move to a different drawer is saved as an example: its embedding and where you put it, in `~/.mise/memory.json`. Once two drawers have three examples each, a small logistic-regression classifier is trained on them. When it's at least 60% sure, it overrules the general model.
+4. **Knowing when it doesn't know.** If no answer clearly wins, the file goes under *Needs you* instead of being guessed.
+
+### The models
+
+| Model | Job | In the app | Runs on |
+|---|---|---|---|
+| CLIP ViT-B/32 image encoder (OpenAI) | What a picture shows | {{CLIP}} | Any 64-bit processor, through ONNX Runtime |
+| all-MiniLM-L6-v2 (Sentence Transformers) | What a document is about | {{MINILM}} | Any 64-bit processor, through ONNX Runtime |
+| Your classifier | Sorting like you do | A few KB | Plain NumPy, trained on your PC |
+
+The models are converted from the originals by [`tools/export_models.py`](tools/export_models.py) on every release. A smaller 8-bit version only ships if it picks the same category as the original model on a mixed test set of screenshots, pages of text, captioned pictures, logos and photos, and on a dozen kinds of document. {{REPORT}} The full report is attached to each release as `model-report.json`.
+
+On a real 244-file, 1.2 GB desktop folder, Mise sorted everything into 60 folders in about 20 seconds, and undo restored every file byte for byte.
+
+## Built so it can't lose a file
+
+| Mise will never | Because |
+|---|---|
 | Delete anything | Duplicates go to a drawer you check yourself |
 | Overwrite anything | Clashing names get a number: `notes (2).txt` |
-| Move a file you didn't approve | Nothing moves until you click Tidy, unless you turned Autopilot on for that folder. Even then, only files Mise is sure about move |
-| Leave a half-finished mess | If a move fails part-way, every move already made is reversed. The undo record is written before the first file moves, so even a crash or power cut can be undone |
+| Move a file you didn't approve | Nothing moves until you click Tidy, unless you turned Autopilot on for that folder, and even then only files it's sure about that have sat untouched for 45 seconds |
+| Leave a half-finished mess | The undo record is written before the first file moves, so even a crash or power cut can be undone. If a move fails during a tidy you started, everything already moved goes back |
 | Get stuck on a file you're using | Autopilot leaves files that are open in another program where they are and tidies the rest |
-| Download your cloud files | Files that live only in OneDrive (Files On-Demand) are sorted by type without being opened |
-| Act on stale information | If a file changed since the scan, Mise refuses and asks you to scan again |
-| Send your files anywhere | The models run locally; after the one-time model download it works offline |
+| Act on stale information | If a file changed since the scan, Mise refuses to move it |
+| Touch what isn't loose | Folders, shortcuts, hidden and system files, and downloads still in progress stay where they are |
+| Download your cloud files | Files that live only in OneDrive are sorted by type without being opened |
+| Send your files anywhere | The models run on your PC. Mise makes no network requests and has no analytics |
 
-Every applied run is logged in `~/.mise/history` and can be undone from the History panel or with `python -m mise undo`. These rules are covered by the tests in [`tests/test_core.py`](tests/test_core.py).
+Every tidy is in History with an Undo button. These rules are covered by [the tests](tests/test_core.py), including ones that simulate a crash mid-tidy and a file locked by another program, and every release is tested by installing it, sorting made-up files with the AI, undoing, and uninstalling.
 
-## Try it
+## Install
+
+**Windows 10 or 11 (64-bit):** download [**Mise-Setup.exe**](https://github.com/Ennyw/mise/releases/latest/download/Mise-Setup.exe) and run it. It installs for you only, without asking for admin rights, and adds Mise to the Start Menu. Mise opens straight away and starts reading Downloads and Desktop. Reading changes nothing.
+
+Mise isn't code-signed yet, so Windows SmartScreen may say it "protected your PC". Choose **More info**, then **Run anyway**. Each release lists SHA-256 checksums so you can check your download.
+
+Uninstalling removes the app but keeps `%USERPROFILE%\.mise` (settings, history and what Mise has learned), so past tidies can still be undone if you reinstall.
+
+### From source (Windows, macOS, Linux)
 
 You need Python 3.10 or newer.
 
@@ -69,31 +109,12 @@ pip install -r requirements.txt
 python -m mise
 ```
 
-Mise opens in its own window and starts looking through Downloads and Desktop straight away. Looking changes nothing. Close the window and Mise stops.
+From source, Mise runs the original models with PyTorch, downloading them once (about 700 MB). To run the small ONNX versions instead, unzip `mise-models.zip` from the [latest release](https://github.com/Ennyw/mise/releases/latest) into `~/.mise/models` and `pip install onnxruntime tokenizers`. Without any AI packages Mise still works, sorting by file type.
 
-To start it like any other app, add it to the Start Menu and Desktop:
+`python -m mise shortcut` adds it to the Start Menu and Desktop. To try it on fake files first: `python demo/make_demo.py "C:\Temp\Messy Downloads"`, then *Add a folder*.
 
-```powershell
-python -m mise shortcut
-```
-
-Or double-click `Mise.bat`. Add `--browser` to open it in a normal browser tab instead.
-
-**Why a window and not an installer?** Mise's interface is plain HTML drawn by the browser engine already on your computer (Edge comes with Windows), opened in app mode: no tabs, no address bar, its own separate profile. That keeps Mise to a few hundred kilobytes with nothing to install beyond Python, and the same code runs on Windows, macOS and Linux. Only one copy runs at a time: starting it again brings back the open window. Shortcuts already on your Desktop are always left where they are.
-
-The first scan downloads the two models (about 700 MB, once). To keep them off drive C:, create `~/.mise/config.json` containing `{"hf_home": "D:/models"}`. Without the AI packages installed, Mise still works and sorts by file type.
-
-**Try it on fake files first.** This makes a folder of 27 messy made-up files to experiment on. Add it with *Add a folder*, and remove Downloads and Desktop with *Stop watching* if you only want to play:
-
-```powershell
-python demo/make_demo.py "C:\Temp\Messy Downloads"
-```
-
-Folders to watch and autopilot settings live in `~/.mise/config.json`. Set the `MISE_HOME` environment variable to keep Mise's settings and history somewhere else.
-
-![A folder after tidying, in the light theme](docs/tidy.jpg)
-
-### From the command line
+<details>
+<summary><b>Command line</b></summary>
 
 ```powershell
 python -m mise plan  "C:\Users\you\Downloads"     # show what would move where; changes nothing
@@ -103,41 +124,48 @@ python -m mise history                            # list past runs
 python -m mise learn "D:\Photos sorted by hand"   # learn from folders you've already organised
 ```
 
-Add `--no-ai` to `plan` or `apply` to sort by file type only.
+Add `--no-ai` to `plan` or `apply` to sort by file type only. Set `MISE_HOME` to keep settings and history somewhere else.
 
-## How it decides
+</details>
 
-For each loose file in the folder (subfolders are left alone):
+## FAQ
 
-1. **Duplicates.** Files with the same size are hashed (SHA-256). Identical ones keep the oldest copy, and on a tie the name without `(1)` or `copy`.
-2. **File type** gives the starting drawer: Images, Documents, Videos, Design/Photoshop and so on.
-3. **Images and documents** are looked at by the models. Their choice is used in this order:
-   - a drawer learned from your corrections, if that classifier is at least 60% sure;
-   - a clear hint in the filename (`logo`, `thumbnail`, `invoice`, …);
-   - the model's guess, if confident;
-   - otherwise *Not sure*, left in a general drawer for you to place.
-4. **Design projects.** Files sharing a name with a design source file (`.psd`, `.aep`, `.prproj`, `.ai`, `.blend`, `.fig`, `.xd`) are grouped into `Design projects/<name>`.
-5. **Names.** Only generic names (`download`, `untitled`, `IMG_1234`, `image (4)`) are renamed, to `date + what it is`.
+**Does it need a graphics card?** No. The app runs both models on the processor. From source, PyTorch uses an NVIDIA card if you have one.
 
-Learning uses a small logistic-regression classifier over the model embeddings of files you corrected. It switches on once it has at least 3 examples in each of 2 drawers. The examples are stored in `~/.mise/memory.json` and never leave your computer.
+**Does it send my files anywhere?** No. Everything happens on your PC. The installed app makes no network requests at all.
+
+**What if it gets something wrong?** Change it before tidying with one click, or undo afterwards. Either way Mise learns from the correction.
+
+**Which folders does it touch?** Only the ones you watch (Downloads and Desktop to start with), and only loose files at the top of them. It creates subfolders there and moves files into them.
+
+**Why "Mise"?** From *mise en place*, the kitchen habit of having everything in its place before you start.
+
+![Mise in dark mode: 27 loose files in Downloads flowing into 9 drawers, the newest image, one file that needs a decision and the Autopilot switch](docs/flow.jpg)
+
+<table>
+<tr>
+<td width="50%"><img src="docs/drawers.jpg" alt="Drawers open to show each file, its new name and why it's going there"><br><sub><b>Every move explained.</b> Each file shows its new name and why the AI chose that drawer.</sub></td>
+<td width="50%"><img src="docs/tidy.jpg" alt="A folder after tidying, in the light theme"><br><sub><b>Light and dark themes.</b> A folder after tidying.</sub></td>
+</tr>
+</table>
 
 ## Under the hood
 
 ```
 mise/
-  core.py      planning, safe apply, rollback, undo, history, learning (stdlib only)
-  ai.py        CLIP + MiniLM: image and document understanding, the learned classifier
-  server.py    local web app on 127.0.0.1: folder watcher, scan queue, autopilot, per-launch access token
-  window.py    the app window, one copy at a time, Start Menu and Desktop shortcuts
-  web/         the interface: plain HTML, CSS and JavaScript, no build step, no CDN
-tests/         safety tests that need no AI models
-demo/          generator for a folder of fake messy files
-docs/video/    the launch film: drawn in code, recorded with Edge (see CONTRIBUTING.md)
+  core.py        planning, safe apply, rollback, undo, history, learning (standard library only)
+  ai.py          CLIP + MiniLM on ONNX Runtime or PyTorch, and the classifier that learns from you
+  server.py      local app server on 127.0.0.1: folder watcher, scan queue, Autopilot, per-launch token
+  window.py      the app window, one copy at a time, shortcuts
+  selftest.py    end-to-end check every release runs: AI, tidy, undo
+  web/           the interface: plain HTML, CSS and JavaScript, no build step, nothing from a CDN
+tools/           model conversion and accuracy check
+packaging/       Windows app (PyInstaller) and installer (Inno Setup)
+tests/           safety tests that need no AI models
+docs/video/      the launch film, drawn in code and rendered frame by frame
 ```
 
-The web app only listens on `127.0.0.1`. Each launch creates a random token that every request must carry, so other websites open in your browser can't talk to it. A strict Content-Security-Policy stops the page from loading anything from outside.
-
-On a real 244-file, 1.2 GB desktop folder, a GTX 1050 Ti scanned and sorted everything into 60 folders in about 20 seconds, and undo restored every file byte for byte.
+The interface only listens on `127.0.0.1`. Each launch makes a random token that every request must carry, so other websites in your browser can't talk to Mise, and a strict Content-Security-Policy stops the page loading anything from outside. Releases are built and tested by [GitHub Actions](.github/workflows/release.yml) from this repository.
 
 ```powershell
 python -m unittest discover tests
@@ -145,8 +173,8 @@ python -m unittest discover tests
 
 ## Contributing
 
-Bug reports and ideas are welcome in [Issues](https://github.com/Ennyw/mise/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) to run Mise from source, and [SECURITY.md](SECURITY.md) to report a security problem privately. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Bug reports and ideas are welcome in [Issues](https://github.com/Ennyw/mise/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) to run Mise from source and [SECURITY.md](SECURITY.md) to report a security problem privately. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). CLIP is released by OpenAI under the MIT licence and all-MiniLM-L6-v2 under Apache 2.0.

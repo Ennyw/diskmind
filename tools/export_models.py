@@ -120,7 +120,8 @@ def main(out):
 
     from onnxruntime.quantization import QuantType, quantize_dynamic
     for name in ("clip_visual", "minilm"):
-        quantize_dynamic(os.path.join(out, f"{name}.fp32.onnx"), os.path.join(out, f"{name}.int8.onnx"), weight_type=QuantType.QInt8)
+        quantize_dynamic(os.path.join(out, f"{name}.fp32.onnx"), os.path.join(out, f"{name}.int8.onnx"),
+                         weight_type=QuantType.QInt8, op_types_to_quantize=["MatMul", "Gemm"])   # convolutions have no 8-bit CPU kernel
 
     images, texts = test_images(), TEST_TEXTS
     ref_img = tm.images(images)
@@ -132,7 +133,10 @@ def main(out):
         for name in ("clip_visual", "minilm"):
             shutil.copy(os.path.join(out, f"{name}.{variant}.onnx"), os.path.join(out, f"{name}.onnx"))
         os.environ["MISE_MODELS"] = out
-        om = ai.OnnxModels()
+        try:
+            om = ai.OnnxModels()
+        except Exception as e:                      # a variant that won't load is simply not shipped
+            return {"error": str(e)[:300], "image_agree": 0, "image_cosine": 0, "doc_agree": 0, "doc_cosine": 0}
         img = om.images(images)
         txt = np.stack([om.text(t) for t in texts])
         return {
