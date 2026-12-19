@@ -152,6 +152,22 @@ def main(out):
             "doc_cosine": float((txt * ref_txt).sum(1).min()),
         }
 
+    # where would a document difference come from: the tokens, or the model?
+    import onnxruntime as ort
+    from tokenizers import Tokenizer
+    sess = ort.InferenceSession(os.path.join(out, "minilm.fp32.onnx"), providers=["CPUExecutionProvider"])
+    tk = Tokenizer.from_file(os.path.join(out, "minilm_tokenizer.json")); tk.enable_truncation(256); tk.no_padding()
+    b = tm.tok([texts[0]], truncation=True, max_length=256, return_tensors="pt")
+    e = tk.encode(texts[0])
+    print("same tokens:", e.ids == b["input_ids"][0].tolist(), e.type_ids == b["token_type_ids"][0].tolist())
+    print("onnx inputs:", [(i.name, i.shape) for i in sess.get_inputs()])
+    o = sess.run(None, {k: b[k].numpy() for k in ("input_ids", "attention_mask", "token_type_ids")})[0][0]
+    with torch.no_grad():
+        w = Sentence(tm.lm)(b["input_ids"], b["attention_mask"], b["token_type_ids"])[0].numpy()
+        raw = tm.lm(**b).last_hidden_state.mean(1)[0]
+    print("onnx vs wrapper:", float(o @ w), " wrapper vs reference:", float(w @ ref_txt[0]),
+          " raw mean vs reference:", float(torch.nn.functional.normalize(raw, dim=0).numpy() @ ref_txt[0]))
+
     report = {"test_images": len(images), "test_documents": len(texts), "fp32": measure("fp32"), "int8": measure("int8")}
     q = report["int8"]
     pick = {"clip_visual": "int8" if q["image_agree"] >= AGREE and q["image_cosine"] >= COSINE else "fp32",
