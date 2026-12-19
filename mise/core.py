@@ -369,6 +369,15 @@ def apply(root, moves, auto=False):
     root = os.path.abspath(root)
     active = validate(root, moves)
     done, made = [], []
+    # write the undo record before touching anything, so even a crash or power cut mid-way can be undone
+    # (undo skips any planned move that never happened)
+    record = {"id": time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}", "root": root,
+              "when": time.time(), "done": [{"src": m["src"], "dest": m["dest"]} for m in active], "made": [],
+              "undone": False, "auto": auto, "finished": False}
+    os.makedirs(HISTORY, exist_ok=True)
+    path = os.path.join(HISTORY, record["id"] + ".json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=1)
     try:
         for m in active:
             dst = _abs(root, m["dest"])
@@ -382,11 +391,10 @@ def apply(root, moves, auto=False):
             done.append({"src": m["src"], "dest": m["dest"]})
     except Exception as e:
         _rollback(root, done, made)
+        os.remove(path)
         raise SortError(f"Stopped after {len(done)} moves ({e}). Everything was put back; nothing changed.") from e
-    record = {"id": time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}", "root": root,
-              "when": time.time(), "done": done, "made": made, "undone": False, "auto": auto}
-    os.makedirs(HISTORY, exist_ok=True)
-    with open(os.path.join(HISTORY, record["id"] + ".json"), "w", encoding="utf-8") as f:
+    record.update(done=done, made=made, finished=True)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(record, f, indent=1)
     return record
 
