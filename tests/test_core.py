@@ -301,5 +301,99 @@ class AutoScanRules(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(root, "notes.txt")))
 
 
+class TryingToBreakIt(Base):
+    """the worst cases: crashes, files in use, odd names. Nothing may be lost, overwritten or left unrecoverable."""
+
+    def files(self):
+        for i, n in enumerate(["a.pdf", "b.mp3", "c.zip", "d.txt"]):
+            write(self.root, n, bytes([i]) * (i + 1), age_days=1)
+        return snapshot(self.root)
+
+    def test_a_crash_mid_run_can_still_be_undone(self):
+        before = self.files()
+        real, calls = os.rename, [0]
+
+        def crash_on_third(a, b):
+            calls[0] += 1
+            if calls[0] == 3:
+                raise KeyboardInterrupt("power cut")      # not an ordinary error: no rollback runs
+            real(a, b)
+        with mock.patch.object(core.os, "rename", crash_on_third):
+            with self.assertRaises(KeyboardInterrupt):
+                core.apply(self.root, self.plan()["moves"])
+        runs = core.history()
+        self.assertEqual(len(runs), 1)                   # the record was written before anything moved
+        self.assertFalse(runs[0]["finished"])
+        core.undo(runs[0]["id"])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_a_file_in_use_stops_a_manual_tidy_and_changes_nothing(self):
+        before = self.files()
+        real = os.rename
+
+        def locked(a, b):
+            if os.path.basename(a) == "c.zip":
+                raise PermissionError(32, "The file is being used by another process")
+            real(a, b)
+        with mock.patch.object(core.os, "rename", locked):
+            with self.assertRaises(core.SortError):
+                core.apply(self.root, self.plan()["moves"])
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(sorted(os.listdir(self.root)), sorted(before))   # no empty folders left behind
+        self.assertEqual(core.history(), [])
+
+    def test_autopilot_skips_a_file_in_use_and_moves_the_rest(self):
+        before = self.files()
+        real = os.rename
+
+        def locked(a, b):
+            if os.path.basename(a) == "c.zip":
+                raise PermissionError(32, "The file is being used by another process")
+            real(a, b)
+        with mock.patch.object(core.os, "rename", locked):
+            r = core.apply(self.root, self.plan()["moves"], auto=True, best_effort=True)
+        self.assertEqual([x["src"] for x in r["failed"]], ["c.zip"])
+        self.assertTrue(os.path.exists(os.path.join(self.root, "c.zip")))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "Archives")))   # its folder wasn't left empty
+        core.undo(r["id"])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_autopilot_skips_a_file_that_changed_since_the_scan(self):
+        self.files()
+        plan = self.plan()
+        write(self.root, "d.txt", b"edited just now")
+        r = core.apply(self.root, plan["moves"], auto=True, best_effort=True)
+        self.assertEqual([x["src"] for x in r["failed"]], ["d.txt"])
+        self.assertEqual(read_bytes(os.path.join(self.root, "d.txt")), b"edited just now")
+
+    def test_odd_names_survive_a_round_trip(self):
+        names = ["café résumé ☕.pdf", "a" * 150 + ".txt", "report.final.v2.docx", "no extension", "#1 & co's (draft).pdf"]
+        for i, n in enumerate(names):
+            write(self.root, n, bytes([i]) * 3, age_days=1)
+        before = snapshot(self.root)
+        r = core.apply(self.root, self.plan()["moves"])
+        self.assertEqual(len(r["done"]), len(names))
+        core.undo(r["id"])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_undo_never_overwrites_a_new_file_in_the_old_spot(self):
+        self.files()
+        r = core.apply(self.root, self.plan()["moves"])
+        write(self.root, "a.pdf", b"a different new file")
+        res = core.undo(r["id"])
+        self.assertIn("a.pdf", res["skipped"])
+        self.assertEqual(read_bytes(os.path.join(self.root, "a.pdf")), b"a different new file")
+        self.assertEqual(read_bytes(os.path.join(self.root, *self.dest_of(r, "a.pdf").split("/"))), bytes([0]))
+
+    def dest_of(self, record, src):
+        return next(m["dest"] for m in record["done"] if m["src"] == src)
+
+    def test_cloud_only_files_are_recognised(self):
+        class St: st_file_attributes = 0x400000
+        class Local: st_file_attributes = 0x20
+        self.assertTrue(core.cloud_only(St()))
+        self.assertFalse(core.cloud_only(Local()))
+
+
 if __name__ == "__main__":
     unittest.main()

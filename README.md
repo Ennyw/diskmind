@@ -27,7 +27,9 @@ The name comes from *mise en place*, the kitchen habit of having everything in i
 | Delete anything | Duplicates go to a drawer you check yourself |
 | Overwrite anything | Clashing names get a number: `notes (2).txt` |
 | Move a file you didn't approve | Nothing moves until you click Tidy, unless you turned Autopilot on for that folder. Even then, only files Mise is sure about move |
-| Leave a half-finished mess | If a move fails part-way, every move already made is reversed |
+| Leave a half-finished mess | If a move fails part-way, every move already made is reversed. The undo record is written before the first file moves, so even a crash or power cut can be undone |
+| Get stuck on a file you're using | Autopilot leaves files that are open in another program where they are and tidies the rest |
+| Download your cloud files | Files that live only in OneDrive (Files On-Demand) are sorted by type without being opened |
 | Act on stale information | If a file changed since the scan, Mise refuses and asks you to scan again |
 | Send your files anywhere | The models run locally; after the one-time model download it works offline |
 

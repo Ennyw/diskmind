@@ -149,17 +149,23 @@ def worker():
 
 def auto_put_away(f):
     now = time.time()
-    moves = [dict(m, skip=bool(m.get("unsure")) or now - m["mtime"] < AUTO_MIN_AGE) for m in f["plan"]["moves"]]
+    stuck = f.setdefault("stuck", set())          # files Autopilot couldn't move; tried again once they change
+    moves = [dict(m, skip=bool(m.get("unsure")) or now - m["mtime"] < AUTO_MIN_AGE or (m["src"], m["size"], m["mtime"]) in stuck)
+             for m in f["plan"]["moves"]]
     young = [m["mtime"] for m in moves if not m.get("unsure") and m["skip"]]
     f["retry_at"] = min(young) + AUTO_MIN_AGE + 1 if young else None     # come back once they've settled
     if all(m["skip"] for m in moves):
         return
     try:
         with Desk.apply_lock:
-            record = core.apply(f["path"], moves, auto=True)
+            record = core.apply(f["path"], moves, auto=True, best_effort=True)
     except core.SortError as e:
-        f["error"] = f"Autopilot stopped: {e}"
+        stuck.update((m["src"], m["size"], m["mtime"]) for m in moves if not m["skip"])
+        f["error"] = f"Autopilot left files where they were: {e}"
         return
+    bad = {x["src"] for x in record.get("failed", [])}
+    stuck.update((m["src"], m["size"], m["mtime"]) for m in moves if m["src"] in bad)
+    f["error"] = f"Autopilot left {len(bad)} file{'s' if len(bad) != 1 else ''} where {'they were' if len(bad) != 1 else 'it was'} (open in another program?)" if bad else None
     Desk.events.append({"id": record["id"], "auto": True, "root": f["path"], "name": f["name"],
                         "files": len(record["done"]), "when": time.time()})
     del Desk.events[:-20]
@@ -258,6 +264,8 @@ def thumbnail(root, i):
     data = None
     try:
         m = f["plan"]["moves"][i]
+        if m.get("cloud"):                    # don't download a cloud-only file for a thumbnail
+            return None
         from PIL import Image
         try:
             import pillow_heif

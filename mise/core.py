@@ -119,12 +119,12 @@ def sha256(path):
     return h.hexdigest()
 
 
-def safe_part(name, fallback="Untitled"):
+def safe_part(name, fallback="Untitled", limit=120):
     """one Windows-safe path component: no reserved characters or names, no trailing spaces or dots"""
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(name)).strip().rstrip(". ")
     if not name or name in (".", "..") or name.split(".")[0].lower() in RESERVED:
         return fallback
-    return name[:120]
+    return name[:limit]
 
 
 def bad_dest(dest):
@@ -139,7 +139,7 @@ def bad_dest(dest):
     for p in parts:
         if p in ("", ".", ".."):
             return "destination can't contain empty, '.' or '..' parts"
-        if p != safe_part(p, fallback="\0"):
+        if p != safe_part(p, fallback="\0", limit=255):        # 255: the longest name Windows allows
             return f"'{p}' isn't a valid file or folder name"
     return None
 
@@ -159,6 +159,14 @@ def unique_dest(root, folder, name, taken):
 
 def copyish(name):
     return bool(re.search(r"(\(\d+\)|\bcopy\b|\bcopi\b|-\s*kopie)", os.path.splitext(name)[0], re.I))
+
+
+CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000     # offline, recall-on-open, recall-on-data-access (OneDrive Files On-Demand)
+
+
+def cloud_only(st):
+    """True for a file whose contents live only in the cloud: reading it would download it, so Mise doesn't"""
+    return bool(getattr(st, "st_file_attributes", 0) & CLOUD_ONLY)
 
 
 def loose(name):
@@ -183,7 +191,8 @@ def make_plan(root, progress=None, use_ai=True):
     say("Reading files", 0, len(files))
     by_size = defaultdict(list)
     for e in files:
-        by_size[e.stat().st_size].append(e)
+        if not cloud_only(e.stat()):
+            by_size[e.stat().st_size].append(e)
     dup_of, hashed = {}, 0
     for size, group in by_size.items():
         if len(group) > 1 and size > 0:
@@ -213,14 +222,14 @@ def make_plan(root, progress=None, use_ai=True):
             folder, kind = EXT.get(ext, "Other"), "type"
             why = f"{ext[1:].upper() or 'No extension'} file"
             if folder == "Images":
-                k = image_kind(e.path, ext)
+                k = "Other images" if cloud_only(st) else image_kind(e.path, ext)
                 folder = f"Images/{k}"
                 why = {"Screenshots": "Named like a screenshot", "Photos": "Camera photo (has camera data)",
                        "GIFs": "Animated GIF", "Other images": "Image"}[k]
         dest = unique_dest(root, folder, name, taken)
         taken.add(dest.lower())
         moves.append({"id": len(moves), "src": e.name, "dest": dest, "why": why, "kind": kind,
-                      "size": st.st_size, "mtime": st.st_mtime, "unsure": False})
+                      "size": st.st_size, "mtime": st.st_mtime, "unsure": False, "cloud": cloud_only(st)})
     if use_ai:
         try:
             add_ai(root, moves, say)
@@ -237,8 +246,9 @@ def add_ai(root, moves, say):
     """refine image and document folders by looking inside the files; better names for generic files"""
     from . import ai
     mem = ai.load_memory()
-    imgs = [m for m in moves if m["dest"].startswith("Images/") and "/GIFs/" not in m["dest"] and "/Photos/" not in m["dest"]]
-    docs = [m for m in moves if m["dest"].startswith("Documents/")]
+    local = [m for m in moves if not m.get("cloud")]          # never download a cloud-only file just to look at it
+    imgs = [m for m in local if m["dest"].startswith("Images/") and "/GIFs/" not in m["dest"] and "/Photos/" not in m["dest"]]
+    docs = [m for m in local if m["dest"].startswith("Documents/")]
     learned_img = ai.learned_classifier(mem["image"])
     learned_doc = ai.learned_classifier(mem["doc"])
     if imgs or docs:
@@ -364,10 +374,27 @@ def validate(root, moves):
     return active
 
 
-def apply(root, moves, auto=False):
-    """move files as planned; all-or-nothing. Returns the history record."""
+def apply(root, moves, auto=False, best_effort=False):
+    """move files as planned. Normally all-or-nothing; with best_effort (Autopilot), files that can't be moved
+    (open in another program, changed since the scan) are left where they are and listed in record["failed"].
+    Returns the history record."""
     root = os.path.abspath(root)
-    active = validate(root, moves)
+    failed = []
+    try:
+        active = validate(root, moves)
+    except SortError:
+        if not best_effort:
+            raise
+        active, ok = [], []
+        for m in (m for m in moves if not m.get("skip")):
+            try:
+                validate(root, ok + [m])
+                ok.append(m)
+            except SortError as e:
+                failed.append({"src": m["src"], "error": str(e)})
+        active = ok
+    if not active:
+        raise SortError(failed[0]["error"] if failed else "Nothing to move.")
     done, made = [], []
     # write the undo record before touching anything, so even a crash or power cut mid-way can be undone
     # (undo skips any planned move that never happened)
@@ -386,14 +413,26 @@ def apply(root, moves, auto=False):
                 new.append(d)
                 d = os.path.dirname(d)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
+            try:
+                os.rename(os.path.join(root, m["src"]), dst)
+            except OSError as e:
+                if not best_effort:
+                    made += reversed(new)
+                    raise
+                for d in new:                        # folders made just for this file go again
+                    if os.path.isdir(d) and not os.listdir(d):
+                        os.rmdir(d)
+                failed.append({"src": m["src"], "error": e.strerror or str(e)})
+                continue
             made += reversed(new)
-            os.rename(os.path.join(root, m["src"]), dst)
             done.append({"src": m["src"], "dest": m["dest"]})
+        if not done:
+            raise SortError(failed[0]["error"] if failed else "Nothing moved.")
     except Exception as e:
         _rollback(root, done, made)
         os.remove(path)
         raise SortError(f"Stopped after {len(done)} moves ({e}). Everything was put back; nothing changed.") from e
-    record.update(done=done, made=made, finished=True)
+    record.update(done=done, made=made, finished=True, failed=failed)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(record, f, indent=1)
     return record
