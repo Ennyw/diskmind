@@ -40,7 +40,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist\Mise\models | Out-Null
-          Copy-Item build\models\clip_visual.onnx, build\models\minilm.onnx, build\models\minilm_tokenizer.json, build\models\labels.npz dist\Mise\models
+          Copy-Item build\models\clip_visual.onnx, build\models\clip_text.onnx, build\models\clip_tokenizer.json, build\models\minilm.onnx, build\models\minilm_tokenizer.json, build\models\labels.npz dist\Mise\models
           "{0:N0} MB" -f ((Get-ChildItem dist\Mise -Recurse | Measure-Object Length -Sum).Sum / 1MB)
       - name: Self-test the built app (AI, tidy, undo)
         shell: pwsh

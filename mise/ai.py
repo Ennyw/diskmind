@@ -182,6 +182,24 @@ class OnnxModels:
         self.image_cats, self.cat_emb = list(lab["image_cats"]), lab["cat_emb"]
         self.subj_emb = lab["subj_emb"]
         self.doc_cats, self.doc_emb = list(lab["doc_cats"]), lab["doc_emb"]
+        self.ctxt = self.ctok = None            # CLIP's text encoder, for Find; optional, so older model folders still work
+        if all(os.path.isfile(os.path.join(d, f)) for f in ("clip_text.onnx", "clip_tokenizer.json")):
+            self.ctxt = ort.InferenceSession(os.path.join(d, "clip_text.onnx"), opts, providers=cpu)
+            self.ctok = Tokenizer.from_file(os.path.join(d, "clip_tokenizer.json"))
+            self.ctok.enable_truncation(77)
+            self.ctok.no_padding()
+
+    def clip_text(self, texts):
+        """CLIP embeddings for short phrases: the same space as images, so words can find pictures"""
+        if self.ctxt is None:
+            raise ImportError("this copy of Mise has no CLIP text encoder")
+        out = []
+        for t in texts:
+            enc = self.ctok.encode(t)
+            e = self.ctxt.run(None, {"input_ids": np.array([enc.ids], np.int64),
+                                     "attention_mask": np.array([enc.attention_mask], np.int64)})[0][0]
+            out.append(e / np.linalg.norm(e))
+        return np.stack(out)
 
     def images(self, pil_images):
         x = np.stack([clip_pixels(im) for im in pil_images])
@@ -277,6 +295,15 @@ def image_embeddings(paths, batch=16, progress=None):
         if progress:
             progress(min(i + batch, len(paths)))
     return out
+
+
+def can_search_images():
+    """True when words can be matched against pictures (CLIP's text encoder is here)"""
+    try:
+        m = models()
+    except Exception:
+        return False
+    return getattr(m, "ctxt", True) is not None
 
 
 def nearest(queries, refs):

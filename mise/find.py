@@ -6,8 +6,9 @@ place it looks after (drawers included) at once, using what it knows about each 
 - what the AI saw in it ("Looks like a cat character"), and for documents, their title and opening lines
 - where it is, what kind of file it is, and roughly when it arrived ("last week", "March", "2023")
 
-Matching is words plus meaning: the same small text model that reads documents (MiniLM) compares what
-you typed with what Mise knows about each file. Everything runs on this computer; nothing is uploaded.
+Matching is words plus meaning: the small text model that reads documents (MiniLM) compares what you
+typed with what Mise knows about each file, and for pictures, CLIP compares your words with what's
+actually in the image, so "red car at the beach" finds the photo even if nobody ever named it. Everything runs on this computer; nothing is uploaded.
 """
 import calendar
 import datetime as dt
@@ -49,6 +50,10 @@ class Index:
     files = []                   # {"path", "name", "where", "size", "mtime", "kind", "label", "was", "moved"}
     emb = None                   # float16 [n, 384], or None without the AI
     labels = {}                  # path -> [size, mtime, label] for files the AI looked at
+    pics = {}                    # path -> (size, mtime, CLIP embedding) for images, kept between runs
+    img = None                   # float16 [n, 512] CLIP embedding per file (zeros for non-images), or None
+    bank = None                  # CLIP embeddings of everyday descriptions, to judge a match against
+    has_img = None               # bool [n]
     built = 0.0
     building = False
     done = total = 0
@@ -114,6 +119,11 @@ def _load_cache():
     except (OSError, ValueError):
         d = {}
     Index.labels = d.get("labels", {})
+    try:
+        z = np.load(INDEX + "-pics.npz")
+        Index.pics = {str(p): (float(s[0]), float(s[1]), e) for p, s, e in zip(z["paths"], z["sig"], z["emb"])}
+    except (OSError, ValueError, KeyError):
+        Index.pics = {}
 
 
 def _save_cache():
@@ -122,6 +132,11 @@ def _save_cache():
         with open(INDEX + ".json.tmp", "w", encoding="utf-8") as f:
             json.dump({"labels": Index.labels}, f)
         os.replace(INDEX + ".json.tmp", INDEX + ".json")
+        if Index.pics:
+            paths = list(Index.pics)
+            np.savez(INDEX + "-pics.tmp.npz", paths=np.array(paths), sig=np.array([Index.pics[p][:2] for p in paths], np.float64),
+                     emb=np.stack([Index.pics[p][2] for p in paths]).astype(np.float16))
+            os.replace(INDEX + "-pics.tmp.npz", INDEX + "-pics.npz")
     except OSError:
         pass
 
@@ -154,8 +169,18 @@ def build(places):
                 Index.files, Index.emb = files, None
         _label(files)
         emb = _embed(files)
+        img, has = None, None
+        if Index.pics:
+            img = np.zeros((len(files), 512), np.float16)
+            has = np.zeros(len(files), bool)
+            for i, f in enumerate(files):
+                got = Index.pics.get(f["path"])
+                if got and got[0] == f["size"] and abs(got[1] - f["mtime"]) < 1:
+                    img[i], has[i] = got[2], True
+        keep = {f["path"] for f in files}                 # forget pictures that are gone
+        Index.pics = {p: v for p, v in Index.pics.items() if p in keep}
         with Index.lock:
-            Index.files, Index.emb, Index.built = files, emb, time.time()
+            Index.files, Index.emb, Index.img, Index.has_img, Index.built = files, emb, img, has, time.time()
         _save_cache()
     finally:
         Index.building = False
@@ -170,15 +195,17 @@ def _label(files):
         ai = None
     todo_img, todo_doc = [], []
     for f in files:
-        if f["label"] or f["cloud"]:
+        if f["cloud"]:
             continue
         got = Index.labels.get(f["path"])
-        if got and got[0] == f["size"] and abs(got[1] - f["mtime"]) < 1:
+        if not f["label"] and got and got[0] == f["size"] and abs(got[1] - f["mtime"]) < 1:
             f["label"] = got[2]
-            continue
+        pic = Index.pics.get(f["path"])
+        fresh_pic = pic and pic[0] == f["size"] and abs(pic[1] - f["mtime"]) < 1
         if ai and f["kind"] == "Images" and not f["name"].lower().endswith((".gif", ".svg")):
-            todo_img.append(f)
-        elif ai and f["kind"] == "Documents":
+            if not fresh_pic:
+                todo_img.append(f)                   # every picture gets an embedding, so words can find it
+        elif ai and f["kind"] == "Documents" and not f["label"]:
             todo_doc.append(f)
     if not ai:
         return
@@ -186,8 +213,11 @@ def _label(files):
     for i in range(0, len(todo_img), 32):
         chunk = todo_img[i:i + 32]
         embs = ai.image_embeddings([f["path"] for f in chunk])
-        for f, r in zip(chunk, ai.classify_images(embs)):
+        for f, e, r in zip(chunk, embs, ai.classify_images(embs)):
             if not r:
+                continue
+            Index.pics[f["path"]] = (f["size"], f["mtime"], np.asarray(e, np.float16))
+            if f["label"]:
                 continue
             word = core.CAT_WORD.get(r["cat"].split("/")[-1], "picture")
             sub = r["subject"] if r["subject_conf"] >= core.SUBJECT_SURE and r["subject"] not in core.NOT_SUBJECTS else None
@@ -253,7 +283,7 @@ def search(q, limit=24):
     if not q:
         return []
     with Index.lock:
-        files, emb = Index.files, Index.emb
+        files, emb, img, has_img = Index.files, Index.emb, Index.img, Index.has_img
     if not files:
         return []
     when = _when(q)
@@ -268,15 +298,27 @@ def search(q, limit=24):
             sem = emb.astype(np.float32) @ qe
         except Exception:
             sem = None
+    pic = None                                   # how well each picture shows what was typed, 0 to 1
+    if img is not None and has_img.any() and terms:
+        phrase = " ".join(w for w in re.findall(r"[a-z0-9']+", q.lower())
+                          if not (when and w in when[2]) and w not in GENERIC and w not in ("find", "where", "is", "my"))
+        try:
+            from . import ai
+            if len(phrase.replace(" ", "")) >= 3 and ai.can_search_images():      # "cv" means nothing to a picture model
+                pic = _picture_match(img, has_img, phrase, ai)
+        except Exception:
+            pic = None
     out = []
     for i, f in enumerate(files):
         own = " " + re.sub(r"[_\-.()\[\],]+", " ", " ".join(x for x in (f["name"], f.get("was") or "", f.get("label") or "") if x).lower()) + " "
         where = " " + re.sub(r"[_\-.()\[\]]+", " ", f["where"].lower()) + " "
-        hit = lambda t, s: (f" {t} " in s) if len(t) <= 2 else t in s      # "3" is a whole word, not part of "3pm"
+        hit = lambda t, s: bool(re.search(rf"(?<![a-z0-9]){re.escape(t)}(s|es)?(?![a-z0-9])", s)) if len(t) <= 4 else t in s  # "car" isn't "cardano"
         kw = sum(1 if hit(t, own) else 0.5 if hit(t, where) else 0 for t in terms) / len(terms) if terms else 0
         s = 0.6 * kw
         if sem is not None:
             s += 0.5 * max(0.0, (float(sem[i]) - 0.2) / 0.5)
+        if pic is not None and pic[i] >= PIC_MIN:
+            s += 0.35 + 0.8 * float(pic[i])       # a picture that shows it is a match on its own
         if kind:
             if f["kind"] != kind:
                 continue                     # "video" means videos
@@ -288,12 +330,14 @@ def search(q, limit=24):
         if not terms:
             s += 0.3 + min(0.1, max(0.0, f["mtime"] - time.time() + 3e7) / 3e8)    # just a kind or a time: newest first
         if s > 0.32:
-            out.append((s, i))
+            out.append((s, i, pic is not None and pic[i] >= PIC_MIN))
     out.sort(reverse=True)
     res = []
-    for s, i in out[:limit]:
+    for s, i, seen in out[:limit]:
         f = files[i]
         why = []
+        if seen:
+            why.append("The picture matches what you typed")
         if f.get("was") and f["was"] != f["name"]:
             why.append(f"Was called {f['was']}" + (f", tidied {_ago(f['moved'])}" if f.get("moved") else ""))
         if f.get("label"):
@@ -301,6 +345,32 @@ def search(q, limit=24):
         res.append({"path": f["path"], "name": f["name"], "where": f["where"].replace(os.sep, " › "), "size": f["size"],
                     "mtime": f["mtime"], "kind": f["kind"], "why": ". ".join(why), "score": round(s, 3)})
     return res
+
+
+PIC_MIN = 0.12
+BANK = [f"a photo of a {s}" for s in
+        ("cat dog bird horse car motorbike football game character cartoon logo text chart map phone laptop website "
+         "shoes clothes food drink sky sunset beach mountain city street building room forest flower tree snow person "
+         "woman man child group selfie face crowd stage guitar camera money receipt ticket document letter poster "
+         "button icon pattern texture painting sketch robot weapon planet water boat plane train tattoo watch skull "
+         "monster dragon trophy flag coin code calendar monkey bear lion fish insect baby wedding party desk kitchen").split()] + \
+       ["a screenshot", "a page of text", "a meme", "a drawing", "a 3d render", "a plain background", "pixel art", "a diagram"]
+
+
+def _picture_match(img, has, phrase, ai):
+    """0 to 1 per file: how much better the words describe each picture than everyday descriptions do.
+    Comparing with a bank of descriptions, rather than with the other pictures, means a search with
+    no real match finds nothing, instead of whatever pictures are most average."""
+    m = ai.models()
+    if Index.bank is None:
+        Index.bank = m.clip_text(BANK)
+    q = m.clip_text([f"a photo of {phrase}"])[0]
+    bank = Index.bank[(Index.bank @ q) < 0.9]           # leave out descriptions that say the same thing
+    x = img.astype(np.float32)
+    logits = 100 * np.concatenate([(x @ q)[:, None], x @ bank.T], 1)
+    logits -= logits.max(1, keepdims=True)
+    p = np.exp(logits[:, 0]) / np.exp(logits).sum(1)
+    return np.where(has, p, 0)
 
 
 def _ago(t):
@@ -313,4 +383,4 @@ def _ago(t):
 
 def status():
     return {"files": len(Index.files), "building": Index.building, "done": Index.done, "total": Index.total,
-            "built": Index.built, "ai": Index.emb is not None}
+            "built": Index.built, "ai": Index.emb is not None, "pictures": int(Index.has_img.sum()) if Index.has_img is not None else 0}

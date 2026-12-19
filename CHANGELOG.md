@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.0 (2026-12-19)
+
+**Find pictures by what's in them.**
+
+- Mise now ships CLIP's text encoder, the other half of the model that already looks at your pictures.
+  Find compares your words with what's actually in each image, so *someone wearing sunglasses*,
+  *a monkey* or *money* finds the right pictures even when they're called `IMG_0042.jpg`.
+- A search with no real match finds nothing, rather than whichever pictures are most average: each
+  match has to beat about 150 everyday descriptions of pictures.
+- Short words match whole words, so *car* no longer finds *Cardano* and *cat* no longer finds *Catalyst*.
+- Each picture's embedding is kept between runs, so pictures are only looked at once.
+- The release build checks the converted text encoder ranks pictures exactly as the original does, and
+  ships the smaller 8-bit version only if it does. The installed app's self-test checks picture search too.
+
 ## 1.4.0 (2026-12-19)
 
 **Find anything, see what's taking up room, and clear it out.**

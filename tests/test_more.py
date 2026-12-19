@@ -220,6 +220,37 @@ class Find(unittest.TestCase):
         self.assertIn("Was called download (3).png", r["why"])
         self.assertIn("zombie character", r["why"])
 
+    def test_short_words_match_whole_words(self):
+        self.files.append(dict(self.files[3], name="Cardano whitepaper.pdf", path="C:\\x\\c.pdf"))
+        self.files.append(dict(self.files[3], name="old car insurance.pdf", path="C:\\x\\i.pdf"))
+        self.assertEqual(self.names("car"), ["old car insurance.pdf"])
+
+    def test_pictures_are_found_by_what_they_show_and_nothing_is_forced(self):
+        import numpy as np
+
+        class Fake:                                  # a tiny "CLIP": each phrase and picture is a direction
+            ctxt = True
+            def clip_text(self, texts):
+                vec = {"cat": [1, 0, 0], "dog": [0, 1, 0]}
+                out = []
+                for t in texts:
+                    v = next((vec[k] for k in vec if k in t), [0, 0.2, 1])
+                    out.append(np.array(v, np.float32) / np.linalg.norm(v))
+                return np.stack(out)
+        fake = Fake()
+        img = np.zeros((len(self.files), 3), np.float16)
+        img[2] = [1, 0, 0]                           # holiday.mp4 isn't a picture, so put the cat on a new one
+        self.files.append(dict(self.files[0], name="IMG_0042.jpg", path="C:\\x\\p.jpg", label=None, was=None))
+        img = np.vstack([img, np.array([[0.98, 0.05, 0.1]], np.float16)])
+        has = np.array([False] * (len(self.files) - 1) + [True])
+        with mock.patch.multiple(find.Index, img=img, has_img=has, bank=None), \
+                mock.patch("mise.ai.models", lambda: fake), mock.patch("mise.ai.can_search_images", lambda: True), \
+                mock.patch.object(find, "BANK", ["a photo of a dog", "a plain background"]):
+            self.assertIn("IMG_0042.jpg", self.names("cat"))
+            self.assertEqual(self.names("dog"), [])  # nothing shows a dog, so nothing is shown
+            r = [x for x in find.search("cat") if x["name"] == "IMG_0042.jpg"][0]
+            self.assertIn("picture matches", r["why"])
+
     def test_reading_times(self):
         import datetime as dt
         now = dt.datetime(2026, 12, 19, 15, 0)

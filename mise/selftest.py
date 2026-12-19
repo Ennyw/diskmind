@@ -52,6 +52,13 @@ def run(report_path):
         if after != before:
             raise RuntimeError("undo didn't put every file back exactly")
         lines.append("Tidied and undone: every file back, byte for byte")
+        if not ai.can_search_images():
+            raise RuntimeError("CLIP's text encoder didn't load, so Find can't search pictures")
+        img = next(m["emb"] for m in plan["moves"] if m["src"].endswith(".png"))
+        q = ai.models().clip_text(["a screenshot of an app", "a photo of a dog on a beach"])
+        lines.append(f"Picture search: screenshot {float(q[0] @ img):.3f}, dog on a beach {float(q[1] @ img):.3f}")
+        if not float(q[0] @ img) > float(q[1] @ img):
+            raise RuntimeError("picture search ranked a dog above the screenshot it was shown")
     except Exception:
         ok = False
         lines.append(traceback.format_exc())

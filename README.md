@@ -38,7 +38,7 @@ Your Downloads folder is a pile because sorting it is boring, and file-type rule
 | **Names things properly** | `download (2).png` becomes `Website screenshot, 14 Dec 2026.png`. `document (3).pdf` becomes `Train ticket, 5 Dec 2026.pdf`. Good names, and camera names like `IMG_1234`, are left alone. |
 | **One button** | Every loose file on your PC, in one place. *Tidy everything* puts away the ones Mise is sure about; the rest wait for you, with its three best guesses as one-click answers. |
 | **Keep it tidy** | One switch. From then on, new files Mise is sure about put themselves away. Files that were already there wait for you. |
-| **Find anything** | Type what you're looking for in your own words: *bank letter from March*, *cat picture*, *the zip I downloaded last week*. Mise searches every place at once by what's inside each file, what it was called before it was tidied, and when it arrived. |
+| **Find anything** | Type what you're looking for in your own words: *bank letter from March*, *someone wearing sunglasses*, *the zip I downloaded last week*. Mise searches every place at once by what's actually in each picture, what each document says, what a file was called before it was tidied, and when it arrived. If nothing matches, it says so rather than guessing. |
 | **Finds the mess for you** | It looks through every folder on your drives and offers the ones where you keep a jumble of your own files. Folders inside apps and games are never offered. |
 | **Space** | A map of every drive: the biggest folders and files as blocks you can click into, plus the largest files anywhere. Delete what you don't need, straight to the Recycle Bin. |
 | **Apps** | Every installed app, biggest first, with its real size. Uninstall opens the app's own uninstaller, the same one Windows uses. |
@@ -66,13 +66,15 @@ flowchart LR
 2. **Semantic document understanding.** Text from the first pages of a PDF, Word file or note is embedded with [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) and matched against descriptions of each kind of document. The title for the new name comes from the document itself.
 3. **Look-alikes go together.** If Mise is unsure about an image that is nearly identical to one it is sure about (a crop, another size, a re-save), the two embeddings are compared and the unsure one follows its twin.
 4. **Few-shot learning from your corrections.** Every file you move to a different drawer is saved as an example: its embedding and where you put it, in `~/.mise/memory.json`. Once two drawers have three examples each, a small logistic-regression classifier is trained on them. When it's at least 60% sure, it overrules the general model.
-4. **Knowing when it doesn't know.** If no answer clearly wins, the file goes under *Needs you* instead of being guessed.
+5. **Search by what's in a picture.** CLIP's text encoder puts your words in the same space as the pictures, so *red car at the beach* can find a photo nobody ever named. Each match is judged against about 150 everyday descriptions (*a photo of a dog*, *a screenshot*, *a plain background*): a picture only counts if your words describe it better than those do, so a search with no real match returns nothing instead of the most average pictures.
+6. **Knowing when it doesn't know.** If no answer clearly wins, the file goes under *Needs you* instead of being guessed.
 
 ### The models
 
 | Model | Job | In the app | Runs on |
 |---|---|---|---|
 | CLIP ViT-B/32 image encoder (OpenAI) | What a picture shows | 352 MB | Any 64-bit processor, through ONNX Runtime |
+| CLIP ViT-B/32 text encoder (OpenAI) | Finding pictures from your words | 65 to 254 MB | Any 64-bit processor, through ONNX Runtime |
 | all-MiniLM-L6-v2 (Sentence Transformers) | What a document is about | 90 MB | Any 64-bit processor, through ONNX Runtime |
 | Your classifier | Sorting like you do | A few KB | Plain NumPy, trained on your PC |
 

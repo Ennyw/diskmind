@@ -3,9 +3,9 @@
     pip install -r tools/requirements-convert.txt
     python tools/export_models.py build/models
 
-Writes clip_visual.onnx (CLIP ViT-B/32 image encoder), minilm.onnx (all-MiniLM-L6-v2 with mean pooling),
-minilm_tokenizer.json and labels.npz (the category questions, already embedded, so the app needs no CLIP
-text encoder), plus report.json. Each model is quantized to 8 bits only if, on a mixed set of test images
+Writes clip_visual.onnx (CLIP ViT-B/32 image encoder), clip_text.onnx and clip_tokenizer.json (its text
+encoder, so Find can search pictures by what's in them), minilm.onnx (all-MiniLM-L6-v2 with mean pooling),
+minilm_tokenizer.json and labels.npz (the category questions, already embedded), plus report.json. Each model is quantized to 8 bits only if, on a mixed set of test images
 and documents, it picks the same category as the original PyTorch model; otherwise it stays 32-bit.
 """
 import json
@@ -33,6 +33,17 @@ class Visual(torch.nn.Module):
 
     def forward(self, pixel_values):
         e = self.clip.get_image_features(pixel_values=pixel_values)
+        e = getattr(e, "pooler_output", e)
+        return e / e.norm(dim=-1, keepdim=True)
+
+
+class ClipText(torch.nn.Module):
+    def __init__(self, clip):
+        super().__init__()
+        self.clip = clip
+
+    def forward(self, input_ids, attention_mask):
+        e = self.clip.get_text_features(input_ids=input_ids, attention_mask=attention_mask)
         e = getattr(e, "pooler_output", e)
         return e / e.norm(dim=-1, keepdim=True)
 
@@ -83,6 +94,13 @@ def test_images():
     return out
 
 
+SEARCHES = [                        # things people type into Find, to check the text encoder still means the same
+    "a cat", "my dog on the sofa", "red car at the beach", "screenshot of a website", "a meme", "company logo",
+    "invoice", "a page of text", "sunset over the sea", "birthday party", "a chart", "pixel art character",
+    "a selfie", "food on a plate", "mountains with snow", "a receipt", "a poster for a concert", "abstract pattern",
+    "a man in a suit", "two people laughing", "a city at night", "game screenshot", "a handwritten note", "a cartoon",
+]
+
 TEST_TEXTS = [
     "Invoice number 4471. Item: wireless headphones, quantity 1, price 79.99. Subtotal 79.99, VAT 16.00, total due 95.99.",
     "Curriculum vitae. Experience: barista 2021 to 2023, shift lead. Skills: customer service, cash handling. References on request.",
@@ -111,6 +129,13 @@ def main(out):
     torch.onnx.export(Visual(tm.clip).eval(), (torch.zeros(1, 3, 224, 224),), os.path.join(out, "clip_visual.fp32.onnx"),
                       input_names=["pixel_values"], output_names=["embeds"], opset_version=17,
                       dynamic_axes={"pixel_values": {0: "batch"}, "embeds": {0: "batch"}})
+    print("exporting the CLIP text encoder")
+    ct = tm.proc.tokenizer(SEARCHES[2], return_tensors="pt")
+    torch.onnx.export(ClipText(tm.clip).eval(), (ct["input_ids"], ct["attention_mask"]), os.path.join(out, "clip_text.fp32.onnx"),
+                      input_names=["input_ids", "attention_mask"], output_names=["embeds"], opset_version=17,
+                      dynamic_axes={"input_ids": {0: "batch", 1: "tokens"}, "attention_mask": {0: "batch", 1: "tokens"},
+                                    "embeds": {0: "batch"}})
+    tm.proc.tokenizer.backend_tokenizer.save(os.path.join(out, "clip_tokenizer.json"))
     print("exporting MiniLM")
     ids = torch.tensor([tm.tok(TEST_TEXTS[0])["input_ids"]])
     torch.onnx.export(Sentence(tm.lm).eval(), (ids, torch.ones_like(ids), torch.zeros_like(ids)), os.path.join(out, "minilm.fp32.onnx"),
@@ -125,7 +150,7 @@ def main(out):
              doc_cats=np.array(tm.doc_cats), doc_emb=tm.doc_emb.astype(np.float32))
 
     from onnxruntime.quantization import QuantType, quantize_dynamic
-    for name in ("clip_visual", "minilm"):
+    for name in ("clip_visual", "clip_text", "minilm"):
         quantize_dynamic(os.path.join(out, f"{name}.fp32.onnx"), os.path.join(out, f"{name}.int8.onnx"),
                          weight_type=QuantType.QInt8, op_types_to_quantize=["MatMul", "Gemm"])   # convolutions have no 8-bit CPU kernel
 
@@ -134,17 +159,26 @@ def main(out):
     ref_txt = np.stack([tm.text(t) for t in texts])
     ref_icat = (ref_img @ tm.cat_emb.T).argmax(1)
     ref_tcat = (ref_txt @ tm.doc_emb.T).argmax(1)
+    tm.clip.eval()
+    ref_q = tm.clip_text(SEARCHES)
+    ref_qbest = (ref_q @ ref_img.T).argmax(1)            # the test picture each search would put first
 
     def measure(variant):
-        for name in ("clip_visual", "minilm"):
+        for name in ("clip_visual", "clip_text", "minilm"):
             shutil.copy(os.path.join(out, f"{name}.{variant}.onnx"), os.path.join(out, f"{name}.onnx"))
         os.environ["MISE_MODELS"] = out
         try:
             om = ai.OnnxModels()
         except Exception as e:                      # a variant that won't load is simply not shipped
-            return {"error": str(e)[:300], "image_agree": 0, "image_cosine": 0, "doc_agree": 0, "doc_cosine": 0}
+            return {"error": str(e)[:300], "image_agree": 0, "image_cosine": 0, "doc_agree": 0, "doc_cosine": 0,
+                    "search_agree": 0, "search_cosine": 0}
+        if om.ctxt is None:
+            return {"error": "the CLIP text encoder didn't load", "image_agree": 0, "image_cosine": 0, "doc_agree": 0,
+                    "doc_cosine": 0, "search_agree": 0, "search_cosine": 0}
         img = om.images(images)
         txt = np.stack([om.text(t) for t in texts])
+        q = om.clip_text(SEARCHES)
+        print(variant, "search cosine", np.round((q * ref_q).sum(1), 4).tolist())
         print(variant, "image cosine", np.round((img * ref_img).sum(1), 4).tolist())
         print(variant, "doc cosine", np.round((txt * ref_txt).sum(1), 4).tolist())
         return {
@@ -152,12 +186,15 @@ def main(out):
             "image_cosine": float((img * ref_img).sum(1).min()),
             "doc_agree": float(((txt @ om.doc_emb.T).argmax(1) == ref_tcat).mean()),
             "doc_cosine": float((txt * ref_txt).sum(1).min()),
+            "search_agree": float(((q @ ref_img.T).argmax(1) == ref_qbest).mean()),
+            "search_cosine": float((q * ref_q).sum(1).min()),
         }
 
     report = {"test_images": len(images), "test_documents": len(texts), "fp32": measure("fp32"), "int8": measure("int8")}
     q = report["int8"]
     pick = {"clip_visual": "int8" if q["image_agree"] >= AGREE and q["image_cosine"] >= COSINE else "fp32",
-            "minilm": "int8" if q["doc_agree"] >= AGREE and q["doc_cosine"] >= COSINE else "fp32"}
+            "minilm": "int8" if q["doc_agree"] >= AGREE and q["doc_cosine"] >= COSINE else "fp32",
+            "clip_text": "int8" if q["search_agree"] >= AGREE and q["search_cosine"] >= COSINE else "fp32"}
     report["shipped"] = pick
     for name, variant in pick.items():
         shutil.copy(os.path.join(out, f"{name}.{variant}.onnx"), os.path.join(out, f"{name}.onnx"))
@@ -169,7 +206,8 @@ def main(out):
         json.dump(report, f, indent=1)
     print(json.dumps(report, indent=1))
     f32 = report["fp32"]
-    if f32["image_agree"] < AGREE or f32["doc_agree"] < AGREE or f32["image_cosine"] < .99 or f32["doc_cosine"] < .99:
+    if (f32["image_agree"] < AGREE or f32["doc_agree"] < AGREE or f32["search_agree"] < AGREE
+            or min(f32["image_cosine"], f32["doc_cosine"], f32["search_cosine"]) < .99):
         sys.exit("the converted 32-bit models disagree with PyTorch: something is wrong with the conversion")
 
 
