@@ -108,15 +108,17 @@ def main(out):
     tm.lm = AutoModel.from_pretrained(ai.TEXT_ID, attn_implementation="eager").float().eval()
     tm.dev = "cpu"
     print("exporting the CLIP image encoder")
-    torch.onnx.export(Visual(tm.clip), (torch.zeros(1, 3, 224, 224),), os.path.join(out, "clip_visual.fp32.onnx"),
+    torch.onnx.export(Visual(tm.clip).eval(), (torch.zeros(1, 3, 224, 224),), os.path.join(out, "clip_visual.fp32.onnx"),
                       input_names=["pixel_values"], output_names=["embeds"], opset_version=17,
                       dynamic_axes={"pixel_values": {0: "batch"}, "embeds": {0: "batch"}})
     print("exporting MiniLM")
     ids = torch.tensor([tm.tok(TEST_TEXTS[0])["input_ids"]])
-    torch.onnx.export(Sentence(tm.lm), (ids, torch.ones_like(ids), torch.zeros_like(ids)), os.path.join(out, "minilm.fp32.onnx"),
+    torch.onnx.export(Sentence(tm.lm).eval(), (ids, torch.ones_like(ids), torch.zeros_like(ids)), os.path.join(out, "minilm.fp32.onnx"),
                       input_names=["input_ids", "attention_mask", "token_type_ids"], output_names=["embeds"], opset_version=17,
                       dynamic_axes={n: {0: "batch", 1: "tokens"} for n in ("input_ids", "attention_mask", "token_type_ids")}
                       | {"embeds": {0: "batch"}})
+    # export puts each wrapper back in the mode it found it in: make sure that's eval, so dropout stays off
+    tm.clip.eval(); tm.lm.eval()
     tm.tok.backend_tokenizer.save(os.path.join(out, "minilm_tokenizer.json"))
     np.savez(os.path.join(out, "labels.npz"), prompts=np.array(ai.prompts_hash()),
              image_cats=np.array(tm.image_cats), cat_emb=tm.cat_emb.astype(np.float32), subj_emb=tm.subj_emb.astype(np.float32),
@@ -151,22 +153,6 @@ def main(out):
             "doc_agree": float(((txt @ om.doc_emb.T).argmax(1) == ref_tcat).mean()),
             "doc_cosine": float((txt * ref_txt).sum(1).min()),
         }
-
-    # where would a document difference come from: the tokens, or the model?
-    import onnxruntime as ort
-    from tokenizers import Tokenizer
-    sess = ort.InferenceSession(os.path.join(out, "minilm.fp32.onnx"), providers=["CPUExecutionProvider"])
-    tk = Tokenizer.from_file(os.path.join(out, "minilm_tokenizer.json")); tk.enable_truncation(256); tk.no_padding()
-    b = tm.tok([texts[0]], truncation=True, max_length=256, return_tensors="pt")
-    e = tk.encode(texts[0])
-    print("same tokens:", e.ids == b["input_ids"][0].tolist(), e.type_ids == b["token_type_ids"][0].tolist())
-    print("onnx inputs:", [(i.name, i.shape) for i in sess.get_inputs()])
-    o = sess.run(None, {k: b[k].numpy() for k in ("input_ids", "attention_mask", "token_type_ids")})[0][0]
-    with torch.no_grad():
-        w = Sentence(tm.lm)(b["input_ids"], b["attention_mask"], b["token_type_ids"])[0].numpy()
-        raw = tm.lm(**b).last_hidden_state.mean(1)[0]
-    print("onnx vs wrapper:", float(o @ w), " wrapper vs reference:", float(w @ ref_txt[0]),
-          " raw mean vs reference:", float(torch.nn.functional.normalize(raw, dim=0).numpy() @ ref_txt[0]))
 
     report = {"test_images": len(images), "test_documents": len(texts), "fp32": measure("fp32"), "int8": measure("int8")}
     q = report["int8"]
