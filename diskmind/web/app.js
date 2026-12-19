@@ -1,7 +1,7 @@
 "use strict";
-/* Mise front end: plain DOM, no framework, nothing leaves this computer. */
+/* DiskMind front end: plain DOM, no framework, nothing leaves this computer. */
 
-const TOKEN = document.querySelector('meta[name="mise-token"]').content;
+const TOKEN = document.querySelector('meta[name="diskmind-token"]').content;
 const $ = (id) => document.getElementById(id);
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -21,10 +21,10 @@ function h(tag, attrs = {}, ...kids) {
 async function api(path, body) {
   const res = await fetch(path, {
     method: body ? "POST" : "GET",
-    headers: { "X-Mise-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) },
+    headers: { "X-DiskMind-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  const data = await res.json().catch(() => ({ error: "Mise stopped responding. Is it still running?" }));
+  const data = await res.json().catch(() => ({ error: "DiskMind stopped responding. Is it still running?" }));
   if (!res.ok) throw new Error(data.error || "Something went wrong.");
   return data;
 }
@@ -83,8 +83,8 @@ function toast(msg, { error = false, action = null, ms = 6000 } = {}) {
 const fail = (e) => toast(e.message, { error: true });
 
 // ---------------------------------------------------------------- theme
-function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.setItem("mise-theme", t); }
-setTheme(localStorage.getItem("mise-theme") || "dark");
+function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.setItem("diskmind-theme", t); }
+setTheme(localStorage.getItem("diskmind-theme") || "dark");
 $("theme").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 
 // ---------------------------------------------------------------- state
@@ -275,7 +275,7 @@ function orangeTile(ask) {
   return h("section", { class: "tile accent orange" },
     h("span", { class: "label" }, "Nothing to ask"),
     h("span", { class: "corner" }, icon(ICON.ask)),
-    h("span", { class: "big" }, "Mise is sure about every file"),
+    h("span", { class: "big" }, "DiskMind is sure about every file"),
     h("p", { class: "note" }, "Check the drawers below if you like, or just tidy."));
 }
 
@@ -288,7 +288,7 @@ function keepTile() {
     h("label", { class: "switch corner" }, sw, h("span", { class: "track", "aria-hidden": "true" })),
     h("span", { class: "big thin" }, on ? "On" : "Off"),
     h("p", { class: "note" }, on
-      ? "New files Mise is sure about get put away about a minute after they land, everywhere. The rest wait for you."
+      ? "New files DiskMind is sure about get put away about a minute after they land, everywhere. The rest wait for you."
       : "Turn it on and new files put themselves away from now on. Files already here wait for you. Everything can be undone."));
 }
 
@@ -323,7 +323,7 @@ function cleanDesk(f) {
           h("span", { class: "label" }, "Next up"), h("span", { class: "corner" }, icon(ICON.next)),
           h("span", { class: "big" }, next.name), h("p", { class: "note" }, `${plural(next.loose, "loose file")} waiting`))
           : h("section", { class: "tile accent orange" }, h("span", { class: "label" }, "Watching"), h("span", { class: "corner" }, icon(ICON.auto)),
-            h("span", { class: "big" }, "Everything is tidy"), h("p", { class: "note" }, "Mise checks every few seconds. You can close it.")),
+            h("span", { class: "big" }, "Everything is tidy"), h("p", { class: "note" }, "DiskMind checks every few seconds. You can close it.")),
         keepTile()),
       h("p", { class: "foot" }, h("button", { type: "button", class: "link", onclick: () => watch(f.path, false) }, `Stop looking after ${f.name}`))));
 }
@@ -358,7 +358,7 @@ function renderHome(force = false) {
     const btn = !sure && first && !S.busy
       ? h("button", { type: "button", class: "btn primary big", onclick: () => select(first.path) }, ic("choose"), ask === 1 ? "Choose for it" : `Choose for ${ask}`)
       : h("button", { type: "button", class: "btn primary big", id: "tidy", disabled: !sure || S.busy ? true : null, onclick: tidyAll,
-        title: ask ? "Files Mise isn't sure about stay put until you choose." : null },
+        title: ask ? "Files DiskMind isn't sure about stay put until you choose." : null },
         S.busy ? null : ic("tidy"), S.busy ? "Tidying" : sure ? `Tidy ${plural(sure, "file")}` : "Tidy");
     const where = list(ready.map((f) => f.name));
     left = [h("div", { class: "big-row" },
@@ -389,14 +389,14 @@ function renderHome(force = false) {
   $("main").replaceChildren(h("div", { class: "home" },
     h("div", { class: "desk" },
       h("div", { class: "left" }, headline("Every file", "in its place"),
-        h("p", { class: "lede" }, "Mise looks after your Desktop, Downloads, Documents, Pictures, Videos and Music by itself. It works out where every loose file belongs with AI that runs on this computer.")),
+        h("p", { class: "lede" }, "DiskMind looks after your Desktop, Downloads, Documents, Pictures, Videos and Music by itself. It works out where every loose file belongs with AI that runs on this computer.")),
       h("div", { class: "right" }, ...left,
         h("div", { class: "duo" }, askTile(ready, ask, sure), keepTile()))),
     h("section", { class: "drawers-sec" },
       h("h2", { class: "sec-title" }, "Places", h("span", { class: "aside" }, "Open one to see where each file is going")),
       h("div", { class: "tile drawers" }, rows)),
     (d.found || []).length ? h("section", { class: "drawers-sec" },
-      h("h2", { class: "sec-title" }, "Mise also found", h("span", { class: "aside" }, "Folders with a mix of your own files")),
+      h("h2", { class: "sec-title" }, "DiskMind also found", h("span", { class: "aside" }, "Folders with a mix of your own files")),
       h("div", { class: "tile drawers" }, d.found.map((x) => h("div", { class: "drawer" }, h("div", { class: "drawer-row spot", title: x.path },
         folderIcon(), h("span", { class: "path" }, x.name, h("span", { class: "parent" }, "  " + x.path.slice(0, x.path.length - x.name.length - 1))),
         h("span", { class: "count" }, `${x.loose} loose`),
@@ -413,13 +413,13 @@ function askTile(ready, ask, sure) {
   if (first) return h("button", { type: "button", class: "tile accent orange", onclick: () => select(first.path) },
     h("span", { class: "label" }, "Needs you"), h("span", { class: "corner" }, icon(ICON.ask)),
     h("span", { class: "big thin" }, ask),
-    h("p", { class: "note" }, `${ask === 1 ? "A file" : "Files"} Mise isn't sure about. ${sure ? "Tidy the rest now and answer these whenever you like." : "Choose where they go."}`));
+    h("p", { class: "note" }, `${ask === 1 ? "A file" : "Files"} DiskMind isn't sure about. ${sure ? "Tidy the rest now and answer these whenever you like." : "Choose where they go."}`));
   if (!ready.length && S.desk.folders.some(busyF)) return h("section", { class: "tile accent orange" },
     h("span", { class: "label" }, "Looking"), h("span", { class: "corner" }, icon(ICON.auto)),
-    h("span", { class: "big" }, "Reading your files"), h("p", { class: "note" }, "Anything Mise isn't sure about will show up here."));
+    h("span", { class: "big" }, "Reading your files"), h("p", { class: "note" }, "Anything DiskMind isn't sure about will show up here."));
   return h("section", { class: "tile accent orange" },
     h("span", { class: "label" }, ready.length ? "Nothing to ask" : "All tidy"), h("span", { class: "corner" }, icon(ICON.auto)),
-    h("span", { class: "big" }, ready.length ? "Mise is sure about every file" : "Nothing loose"),
+    h("span", { class: "big" }, ready.length ? "DiskMind is sure about every file" : "Nothing loose"),
     h("p", { class: "note" }, ready.length ? "Open a place to check first if you like, or just tidy." : "New files show up here the moment they land."));
 }
 
@@ -573,7 +573,7 @@ function drawer(g) {
     row.addEventListener("dragleave", () => row.classList.remove("drop"));
     row.addEventListener("drop", (e) => {
       e.preventDefault(); row.classList.remove("drop");
-      const m = S.moves.find((x) => x.id === Number(e.dataTransfer.getData("text/mise-id")));
+      const m = S.moves.find((x) => x.id === Number(e.dataTransfer.getData("text/diskmind-id")));
       if (m) setFolder(m, g.folder);
     });
   }
@@ -588,7 +588,7 @@ function file(m) {
     h("button", { type: "button", class: "file-btn", title: `${name}\n${m.why}\nClick to rename or move`, onclick: (e) => openPop(m, e.currentTarget) },
       thumb(m), h("span", { class: "nm" }, name),
       name !== m.src ? h("span", { class: "was", title: m.src }, "was ", h("s", {}, m.src)) : h("span", { class: "sub2" }, m.why)));
-  li.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/mise-id", String(m.id)); e.dataTransfer.effectAllowed = "move"; li.classList.add("dragging"); });
+  li.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/diskmind-id", String(m.id)); e.dataTransfer.effectAllowed = "move"; li.classList.add("dragging"); });
   li.addEventListener("dragend", () => li.classList.remove("dragging"));
   return li;
 }
@@ -600,7 +600,7 @@ function setFolder(m, folder) {
   m.dest = `${folder}/${fileOf(m.dest)}`;
   touched();
   const learns = m.learnable && folder !== folderOf(m.proposed) && !/^(_Duplicates|Design projects)/.test(folder);
-  toast(`${fileOf(m.dest)} goes in ${pretty(folder)}.` + (learns ? " Mise will remember." : ""), { ms: 3500 });
+  toast(`${fileOf(m.dest)} goes in ${pretty(folder)}.` + (learns ? " DiskMind will remember." : ""), { ms: 3500 });
 }
 
 // ---------------------------------------------------------------- tidy
@@ -613,7 +613,7 @@ async function tidy() {
   await sweep();
   try {
     const r = await api("/api/apply", { root: f.path, moves: S.moves.map((m) => ({ id: m.id, dest: m.dest, skip: m.skip || m.unsure })) });
-    toast(`Tidied ${plural(r.run.files, "file")}.` + (r.learned ? ` Mise learned from ${plural(r.learned, "correction")}.` : ""),
+    toast(`Tidied ${plural(r.run.files, "file")}.` + (r.learned ? ` DiskMind learned from ${plural(r.learned, "correction")}.` : ""),
       { action: { label: "Undo", run: () => undo([r.run.id]) }, ms: 12000 });
     S.moves = S.moves.filter((m) => m.unsure && !m.skip);   // what's left until the rescan lands
     S.dirty = false; S.open.clear();
@@ -649,7 +649,7 @@ async function watch(path, on) {
     const r = await api("/api/watch", { root: path, on });
     if (on) { $("adder").close(); select(r.root || path, true); }
     else S.root = null;
-    toast(on ? `Added ${path.split(/[\\/]/).filter(Boolean).pop() || path}. Mise is looking through it now.` : `Mise stopped looking after ${path.split(/[\\/]/).filter(Boolean).pop()}.`);
+    toast(on ? `Added ${path.split(/[\\/]/).filter(Boolean).pop() || path}. DiskMind is looking through it now.` : `DiskMind stopped looking after ${path.split(/[\\/]/).filter(Boolean).pop()}.`);
     S.moves = null;
     refresh();
   } catch (e) { fail(e); }
@@ -690,11 +690,11 @@ async function loadHistory() {
     h("span", { class: "what" }, `${plural(r.files, "file")} tidied ${ago(r.when)}`, r.auto ? h("span", { class: "tag" }, "By itself") : null),
     h("span", { class: "where2" }, r.root),
     h("span", { class: "act" }, r.undone ? h("span", { class: "gone" }, "Undone") : h("button", { type: "button", class: "btn ghost", onclick: () => undo([r.id]) }, ic("undo"), "Undo"))))
-    : [h("li", { class: "none" }, "Nothing yet. Whatever Mise tidies shows up here, ready to undo.")]));
+    : [h("li", { class: "none" }, "Nothing yet. Whatever DiskMind tidies shows up here, ready to undo.")]));
 }
 $("open-history").onclick = async () => { await loadHistory(); $("history").showModal(); };
 
-// ---------------------------------------------------------------- drawers Mise knows
+// ---------------------------------------------------------------- drawers DiskMind knows
 const STANDARD = ["Images/Screenshots", "Images/Photos", "Images/Artwork", "Images/Logos & icons", "Images/Memes",
   "Images/Thumbnails & banners", "Images/Documents & receipts", "Images/Products", "Images/GIFs", "Images/Other images",
   "Documents/Invoices & receipts", "Documents/School & college", "Documents/CV & jobs", "Documents/Money & bank",
@@ -833,7 +833,7 @@ async function runFind(q) {
   if (seq !== findSeq || S.view !== "find") return;
   if (d.building) findTimer = setTimeout(() => { if ($("find").value.trim() === q) runFind(q); }, 2500);
   const note = d.building && d.total ? `Still getting to know your files (${plural(d.done, "file")} of ${d.total.toLocaleString()} looked at), so more may turn up.`
-    : !d.files ? "Mise is still getting to know your files. Try again in a moment." : null;
+    : !d.files ? "DiskMind is still getting to know your files. Try again in a moment." : null;
   const rows = d.results.map((r) => {
     const isImg = r.kind === "Images";
     const box = h("div", { class: "th" });
@@ -891,7 +891,7 @@ function renderSpace(d) {
         !scanning ? h("button", { type: "button", class: "link", onclick: async () => { await api("/api/space/scan", {}).catch(fail); loadSpace(); } }, d.finished ? "Look again" : "Look now") : null)));
   if (!n) {
     const bar = h("div", { class: "bar loop" }, h("span"));
-    return $("main").replaceChildren(h("div", { class: "spacev" }, head, scanning ? h("div", { class: "tile pad" }, bar) : h("p", { class: "lede" }, "Mise hasn't looked through your drives yet.")));
+    return $("main").replaceChildren(h("div", { class: "spacev" }, head, scanning ? h("div", { class: "tile pad" }, bar) : h("p", { class: "lede" }, "DiskMind hasn't looked through your drives yet.")));
   }
   const crumbs = h("nav", { class: "crumbs", "aria-label": "Where you are" }, n.crumbs.map((c, i) =>
     i === n.crumbs.length - 1 ? h("span", { "aria-current": "page" }, c.name) : h("button", { type: "button", class: "link", onclick: () => { S.spaceSel = null; loadSpace(c.path); } }, c.name)));
@@ -1038,8 +1038,8 @@ addEventListener("focus", () => { if (S.view === "apps") loadApps(); });
 // Once per launch (not on refresh), skipped by a click or a key, and never with reduced motion.
 function playIntro() {
   const intro = $("intro");
-  if (REDUCED || sessionStorage.getItem("mise-intro") || !intro.animate) return Promise.resolve();
-  sessionStorage.setItem("mise-intro", "1");
+  if (REDUCED || sessionStorage.getItem("diskmind-intro") || !intro.animate) return Promise.resolve();
+  sessionStorage.setItem("diskmind-intro", "1");
   intro.hidden = false;
   const stage = $("intro-stage"), folder = $("intro-folder"), word = $("intro-word");
   const kinds = ["PDF", "PNG", "JPG", "MP4", "ZIP", "DOCX", "PSD", "XLSX", "MP3", "GIF", "TXT", "HEIC"];

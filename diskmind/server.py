@@ -1,10 +1,10 @@
-"""Mise's local web app: watches your folders, scans them by itself, and serves the desk UI on 127.0.0.1.
+"""DiskMind's local web app: watches your folders, scans them by itself, and serves the desk UI on 127.0.0.1.
 
 Only reachable from this computer. Every API call must carry the per-launch token embedded in the
 page, so other websites open in your browser can't talk to it.
 
 It looks after your everyday places by itself (Desktop, Downloads, Documents, Pictures, Videos, Music),
-so there's nothing to set up. "Keep it tidy" (off by default) puts away new files Mise is sure about once
+so there's nothing to set up. "Keep it tidy" (off by default) puts away new files DiskMind is sure about once
 they've settled; files that were already there wait for "Tidy everything". Files it isn't sure about are
 left for you. Every run is in History and can be undone.
 """
@@ -87,7 +87,7 @@ def windows_folder(name):
 
 
 def legacy_place(name):
-    """how Mise 1.0.0 found a folder: the home copy first, even when Windows uses the OneDrive one"""
+    """how DiskMind 1.0.0 found a folder: the home copy first, even when Windows uses the OneDrive one"""
     home = os.path.expanduser("~")
     for base in (home, os.path.join(home, "OneDrive")):
         p = os.path.join(base, name)
@@ -123,7 +123,7 @@ def watched():
     if "watch" not in cfg:              # first run: every everyday place, nothing to set up
         cfg.update(watch=[p for p in known_places() if not core.protected(p)], places=2)
         save_config(cfg)
-    elif cfg.get("places") != 2:        # from 1.2 Mise looks after every everyday place you haven't turned off
+    elif cfg.get("places") != 2:        # from 1.2 DiskMind looks after every everyday place you haven't turned off
         skipped = {norm(p) for p in cfg.get("skipped", [])}
         have = {norm(p) for p in cfg["watch"]}
         cfg["watch"] += [p for p in known_places() if norm(p) not in have and norm(p) not in skipped and not core.protected(p)]
@@ -324,7 +324,7 @@ def memory_stats():
 
 
 def found_folders(paths):
-    """messy folders the last Space scan noticed, that Mise isn't already looking after"""
+    """messy folders the last Space scan noticed, that DiskMind isn't already looking after"""
     cfg = load_config()
     mine = [norm(p) for p in paths]
     skipped = {norm(p) for p in cfg.get("skipped", [])}
@@ -466,7 +466,7 @@ def edited_moves(plan, edits, only_sure=False):
 
 # ---------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Mise"
+    server_version = "DiskMind"
 
     def log_message(self, *a):
         pass
@@ -485,7 +485,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def authorised(self):
         host = self.headers.get("Host", "")
-        return self.headers.get("X-Mise-Token") == TOKEN and host.split(":")[0] in ("127.0.0.1", "localhost")
+        return self.headers.get("X-DiskMind-Token") == TOKEN and host.split(":")[0] in ("127.0.0.1", "localhost")
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -534,7 +534,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/plan":
             f = Desk.folders.get(norm(q.get("root", "")))
             if not f or not f["plan"]:
-                return self.fail("Mise hasn't looked at that folder yet.", 404)
+                return self.fail("DiskMind hasn't looked at that folder yet.", 404)
             return self.send_json(public_plan(f["plan"]))
         if u.path == "/api/history":
             return self.send_json({"runs": [run_summary(r) for r in core.history()[:30]]})
@@ -558,7 +558,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"apps": out})
         if u.path == "/api/deletable":
             p = q.get("path", "")
-            return self.send_json({"why": space.deletable(os.path.abspath(p)) if p else "Mise couldn't find that."})
+            return self.send_json({"why": space.deletable(os.path.abspath(p)) if p else "DiskMind couldn't find that."})
         if u.path == "/api/find":
             return self.send_json({"results": find.search(q.get("q", "")), **find.status()})
         self.fail("unknown endpoint", 404)
@@ -610,7 +610,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/apply":
             f = Desk.folders.get(norm(root))
             if not f or not f["plan"]:
-                return self.fail("Mise hasn't looked at that folder yet.")
+                return self.fail("DiskMind hasn't looked at that folder yet.")
             moves = edited_moves(f["plan"], data.get("moves"), only_sure=bool(data.get("only_sure")))
             try:
                 with Desk.apply_lock:
@@ -672,7 +672,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/open-file":                # open a file Find showed, in its usual app
             f = found_file(root)
             if not f or f["kind"] in ("Installers", "Code", "Other") or not os.path.isfile(f["path"]):
-                return self.fail("Mise only opens documents, pictures, videos and music. Use Show in folder instead.")
+                return self.fail("DiskMind only opens documents, pictures, videos and music. Use Show in folder instead.")
             os.startfile(f["path"])
             return self.send_json({"ok": True})
         if path == "/api/reveal":                   # show a file in Explorer, selected
@@ -701,7 +701,7 @@ class Handler(BaseHTTPRequestHandler):
         with open(full, "rb") as f:
             data = f.read()
         if name == "index.html":
-            data = data.replace(b"__MISE_TOKEN__", TOKEN.encode())
+            data = data.replace(b"__DISKMIND_TOKEN__", TOKEN.encode())
         self.send_response(200)
         self.send_header("Content-Type", TYPES.get(os.path.splitext(full)[1], "application/octet-stream"))
         self.send_header("Content-Length", str(len(data)))
@@ -717,9 +717,9 @@ def serve(port=8765, open_browser=True, app=True):
     from . import window
     if open_browser:
         url = window.already_running()
-        if url:                                   # one Mise at a time: show the one that's running
+        if url:                                   # one DiskMind at a time: show the one that's running
             window.open_window(url) if app else webbrowser.open(url)
-            print(f"Mise is already running at {url}")
+            print(f"DiskMind is already running at {url}")
             return
     for p in range(port, port + 20):
         try:
@@ -729,14 +729,14 @@ def serve(port=8765, open_browser=True, app=True):
             continue
     else:
         sys.exit("No free port found between 8765 and 8784.")
-    threading.Thread(target=worker, daemon=True, name="mise-worker").start()
-    threading.Thread(target=watcher, daemon=True, name="mise-watcher").start()
-    threading.Thread(target=finder, daemon=True, name="mise-find").start()
-    threading.Thread(target=spacer, daemon=True, name="mise-space").start()
+    threading.Thread(target=worker, daemon=True, name="diskmind-worker").start()
+    threading.Thread(target=watcher, daemon=True, name="diskmind-watcher").start()
+    threading.Thread(target=finder, daemon=True, name="diskmind-find").start()
+    threading.Thread(target=spacer, daemon=True, name="diskmind-space").start()
     find_soon()
     url = f"http://127.0.0.1:{httpd.server_port}/"
     window.mark_running(httpd.server_port)
-    print(f"Mise is running at {url}  (close its window or press Ctrl+C to stop)")
+    print(f"DiskMind is running at {url}  (close its window or press Ctrl+C to stop)")
     if open_browser and app:
         window.watch_window(window.open_window(url), lambda: threading.Thread(target=httpd.shutdown, daemon=True).start())
     elif open_browser:

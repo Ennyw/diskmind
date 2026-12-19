@@ -160,7 +160,7 @@ def scan(roots=None):
         if Scan.state == "scanning":
             return False
         Scan.state, Scan.files, Scan.bytes, Scan.started, Scan.stop = "scanning", 0, 0, time.time(), False
-    threading.Thread(target=_run, args=(roots or fixed_drives(),), daemon=True, name="mise-space").start()
+    threading.Thread(target=_run, args=(roots or fixed_drives(),), daemon=True, name="diskmind-space").start()
     return True
 
 
@@ -283,9 +283,9 @@ def _forget(path, size):
 
 # ---------------------------------------------------------------- the Recycle Bin
 def deletable(path):
-    """why Mise won't move path to the Recycle Bin, or None"""
+    """why DiskMind won't move path to the Recycle Bin, or None"""
     if not path or not os.path.isabs(path):
-        return "Mise couldn't find that."
+        return "DiskMind couldn't find that."
     if not os.path.lexists(path):
         return "That isn't there any more."
     p = _real(path)
@@ -305,9 +305,9 @@ def deletable(path):
     low = p.lower()
     if "$recycle.bin" in low or "system volume information" in low:
         return "Windows looks after that itself."
-    mise_home, mise_app = _real(core.HOME), _real(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    if _under(p, mise_home) or _under(mise_home, p) or _under(p, mise_app):
-        return "Mise needs that to run."
+    diskmind_home, diskmind_app = _real(core.HOME), _real(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if _under(p, diskmind_home) or _under(diskmind_home, p) or _under(p, diskmind_app):
+        return "DiskMind needs that to run."
     try:
         from . import server
         for place in server.known_places():
@@ -320,7 +320,7 @@ def deletable(path):
         if getattr(st, "st_file_attributes", 0) & 0x4:
             return "That's a Windows system file."
     except OSError:
-        return "Mise can't reach that."
+        return "DiskMind can't reach that."
     why = core.protected(path) if os.path.isdir(path) else None
     if why and "code project" not in why:
         return "That looks like a program's own folder. Uninstall the app from Apps instead."

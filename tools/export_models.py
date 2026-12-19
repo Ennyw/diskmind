@@ -1,4 +1,4 @@
-"""Convert Mise's two models to ONNX for the Windows app, and prove they still sort the same way.
+"""Convert DiskMind's two models to ONNX for the Windows app, and prove they still sort the same way.
 
     pip install -r tools/requirements-convert.txt
     python tools/export_models.py build/models
@@ -13,14 +13,14 @@ import os
 import shutil
 import sys
 
-os.environ["MISE_BACKEND"] = "torch"
+os.environ["DISKMIND_BACKEND"] = "torch"
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
 
-from mise import ai  # noqa: E402
+from diskmind import ai  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 AGREE, COSINE = 0.95, 0.98          # what an 8-bit model must reach to be shipped
@@ -166,7 +166,7 @@ def main(out):
     def measure(variant):
         for name in ("clip_visual", "clip_text", "minilm"):
             shutil.copy(os.path.join(out, f"{name}.{variant}.onnx"), os.path.join(out, f"{name}.onnx"))
-        os.environ["MISE_MODELS"] = out
+        os.environ["DISKMIND_MODELS"] = out
         try:
             om = ai.OnnxModels()
         except Exception as e:                      # a variant that won't load is simply not shipped

@@ -3,7 +3,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["packaging/**", "tools/**", "mise/ai.py", "mise/selftest.py", ".github/workflows/release.yml"]
+    paths: ["packaging/**", "tools/**", "diskmind/ai.py", "diskmind/selftest.py", ".github/workflows/release.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,12 +16,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: The tag must match mise/__init__.py
+      - name: The tag must match diskmind/__init__.py
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          $v = python -c "import mise;print(mise.__version__)"
-          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match __version__ $v. Bump mise/__init__.py first." }
+          $v = python -c "import diskmind;print(diskmind.__version__)"
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match __version__ $v. Bump diskmind/__init__.py first." }
 
       # 1. Convert the models, and check they still sort like the originals
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -32,46 +32,46 @@ jobs:
       - run: python tools/export_models.py build/models
       - run: pip uninstall -y torch transformers onnx
 
-      # 2. Build Mise.exe with only what the app needs
+      # 2. Build DiskMind.exe with only what the app needs
       - run: pip install -r packaging/requirements-windows.txt
       - run: python -m unittest discover -s tests
-      - run: pyinstaller --noconfirm --distpath dist --workpath build/pyinstaller packaging/mise.spec
+      - run: pyinstaller --noconfirm --distpath dist --workpath build/pyinstaller packaging/diskmind.spec
       - name: Add the models
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist\Mise\models | Out-Null
-          Copy-Item build\models\clip_visual.onnx, build\models\clip_text.onnx, build\models\clip_tokenizer.json, build\models\minilm.onnx, build\models\minilm_tokenizer.json, build\models\labels.npz dist\Mise\models
-          "{0:N0} MB" -f ((Get-ChildItem dist\Mise -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+          New-Item -ItemType Directory -Force dist\DiskMind\models | Out-Null
+          Copy-Item build\models\clip_visual.onnx, build\models\clip_text.onnx, build\models\clip_tokenizer.json, build\models\minilm.onnx, build\models\minilm_tokenizer.json, build\models\labels.npz dist\DiskMind\models
+          "{0:N0} MB" -f ((Get-ChildItem dist\DiskMind -Recurse | Measure-Object Length -Sum).Sum / 1MB)
       - name: Self-test the built app (AI, tidy, undo)
         shell: pwsh
         run: |
           $report = "$env:RUNNER_TEMP\built-report.txt"
-          $p = Start-Process dist\Mise\Mise.exe -ArgumentList "--self-test", "`"$report`"" -PassThru
+          $p = Start-Process dist\DiskMind\DiskMind.exe -ArgumentList "--self-test", "`"$report`"" -PassThru
           $null = $p.Handle
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "Self-test timed out" }
           Get-Content $report
           if ($p.ExitCode -ne 0) { throw "Self-test failed ($($p.ExitCode))" }
 
       # 3. The installer, tested as a user would get it
-      - name: Build Mise-Setup.exe
+      - name: Build DiskMind-Setup.exe
         shell: pwsh
         run: |
-          $v = python -c "import mise;print(mise.__version__)"
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" packaging\mise.iss
+          $v = python -c "import diskmind;print(diskmind.__version__)"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" packaging\diskmind.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
-          "{0:N0} MB" -f ((Get-Item dist\Mise-Setup.exe).Length / 1MB)
+          "{0:N0} MB" -f ((Get-Item dist\DiskMind-Setup.exe).Length / 1MB)
       - name: Install silently, self-test, uninstall
         shell: pwsh
         run: |
           $log = "$env:RUNNER_TEMP\setup.log"
-          $p = Start-Process dist\Mise-Setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/LOG=`"$log`"" -PassThru
+          $p = Start-Process dist\DiskMind-Setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/LOG=`"$log`"" -PassThru
           $null = $p.Handle
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "Installer timed out" }
           if ($p.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Installer failed ($($p.ExitCode))" }
-          $app = Join-Path $env:LOCALAPPDATA "Programs\Mise"
-          $exe = Join-Path $app "Mise.exe"
-          if (-not (Test-Path $exe)) { throw "Mise.exe not installed under $app" }
-          $lnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Mise.lnk"
+          $app = Join-Path $env:LOCALAPPDATA "Programs\DiskMind"
+          $exe = Join-Path $app "DiskMind.exe"
+          if (-not (Test-Path $exe)) { throw "DiskMind.exe not installed under $app" }
+          $lnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\DiskMind.lnk"
           if (-not (Test-Path $lnk)) { throw "Start Menu shortcut missing" }
           $report = "$env:RUNNER_TEMP\installed-report.txt"
           $t = Start-Process $exe -ArgumentList "--self-test", "`"$report`"" -PassThru
@@ -83,24 +83,51 @@ jobs:
           $null = $u.Handle
           if (-not $u.WaitForExit(180000)) { throw "Uninstall timed out" }
           for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep 1 }
-          if ($u.ExitCode -ne 0 -or (Test-Path $exe)) { throw "Uninstall did not remove Mise" }
+          if ($u.ExitCode -ne 0 -or (Test-Path $exe)) { throw "Uninstall did not remove DiskMind" }
+      - name: Upgrade from Mise 1.6.0 (the old name) keeps history and clears the old folder
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.6.0 -R ${{ github.repository }} -p Mise-Setup.exe -D "$env:RUNNER_TEMP\old"
+          $p = Start-Process "$env:RUNNER_TEMP\old\Mise-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -PassThru
+          $null = $p.Handle; if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "Old installer timed out" }
+          $old = Join-Path $env:LOCALAPPDATA "Programs\Mise"
+          if (-not (Test-Path "$old\Mise.exe")) { throw "Mise 1.6.0 did not install" }
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.mise\history" | Out-Null
+          '{"id": "upgrade-test"}' | Set-Content "$env:USERPROFILE\.mise\history\upgrade-test.json"
+          $p = Start-Process dist\DiskMind-Setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -PassThru
+          $null = $p.Handle; if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "Upgrade timed out" }
+          if ($p.ExitCode -ne 0) { throw "Upgrade failed ($($p.ExitCode))" }
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\DiskMind\DiskMind.exe"
+          if (-not (Test-Path $exe)) { throw "DiskMind.exe missing after upgrade" }
+          if (Test-Path $old) { Get-ChildItem $old -Recurse | Select-Object -First 10; throw "The old Mise folder was left behind" }
+          $report = "$env:RUNNER_TEMP\upgrade-report.txt"
+          $t = Start-Process $exe -ArgumentList "--self-test", "`"$report`"" -PassThru
+          $null = $t.Handle; if (-not $t.WaitForExit(300000)) { $t.Kill(); throw "Self-test after upgrade timed out" }
+          if ($t.ExitCode -ne 0) { Get-Content $report; throw "Self-test after upgrade failed" }
+          if (-not (Test-Path "$env:USERPROFILE\.diskmind\history\upgrade-test.json")) { throw "History did not move to .diskmind" }
+          if (Test-Path "$env:USERPROFILE\.mise") { throw "The old .mise folder is still there" }
+          "Upgrade from Mise 1.6.0: old folder cleared, history moved, self-test passed"
+          $u = Start-Process (Join-Path $env:LOCALAPPDATA "Programs\DiskMind\unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+          $null = $u.Handle; $null = $u.WaitForExit(180000)
       - name: Models zip and checksums
         shell: pwsh
         run: |
-          Compress-Archive -Path dist\Mise\models\* -DestinationPath dist\mise-models.zip -Force
+          Compress-Archive -Path dist\DiskMind\models\* -DestinationPath dist\diskmind-models.zip -Force
           Copy-Item build\models\report.json dist\model-report.json
           Push-Location dist
-          Get-FileHash Mise-Setup.exe, mise-models.zip -Algorithm SHA256 |
+          Get-FileHash DiskMind-Setup.exe, diskmind-models.zip -Algorithm SHA256 |
             ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) } |
             Set-Content SHA256SUMS.txt -Encoding ascii
           Get-Content SHA256SUMS.txt
           Pop-Location
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Mise-Setup
+          name: DiskMind-Setup
           path: |
-            dist/Mise-Setup.exe
-            dist/mise-models.zip
+            dist/DiskMind-Setup.exe
+            dist/diskmind-models.zip
             dist/model-report.json
             dist/SHA256SUMS.txt
 
@@ -114,7 +141,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Mise-Setup
+          name: DiskMind-Setup
           path: dist
       - name: Release notes from CHANGELOG.md
         run: |
@@ -123,10 +150,10 @@ jobs:
           cat notes.md
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
-          name: Mise ${{ github.ref_name }}
+          name: DiskMind ${{ github.ref_name }}
           body_path: notes.md
           files: |
-            dist/Mise-Setup.exe
-            dist/mise-models.zip
+            dist/DiskMind-Setup.exe
+            dist/diskmind-models.zip
             dist/model-report.json
             dist/SHA256SUMS.txt

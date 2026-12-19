@@ -1,44 +1,46 @@
 <div align="center">
 
-<img src="mise/web/icon.svg" alt="" width="84">
+<img src="diskmind/web/icon.svg" alt="" width="84">
 
-# Mise
+# DiskMind
 
-**AI that tidies your files, on your PC instead of in the cloud.**
+**Offline AI file organizer and disk cleaner for Windows.**
 
-Mise looks after your Desktop, Downloads, Documents, Pictures, Videos and Music by itself, with nothing to set up. It looks inside every loose file with two AI models that run on your own computer, and puts each one where it belongs. It learns how you like things. Nothing is uploaded, nothing is deleted, and every move can be undone.
+Find any file by describing it, like *bank letter from March* or *someone wearing sunglasses*. Tidy your Desktop, Downloads, Documents, Pictures, Videos and Music by what's actually inside each file. See what's filling your disk, and remove what you don't need. The AI runs on your own computer: nothing is uploaded, there's no account, tidying never deletes anything, and every move can be undone.
 
-[![Download for Windows](https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-Mise--Setup.exe-111111?style=for-the-badge)](https://github.com/Ennyw/mise/releases/latest/download/Mise-Setup.exe)
-[![Watch the film](https://img.shields.io/badge/%E2%96%B6%20Watch%20the%2048%20second%20film-555555?style=for-the-badge)](docs/Mise-launch.mp4)
+<sub>DiskMind was called Mise until version 1.7. Upgrading keeps your settings and history.</sub>
 
-[![tests](https://github.com/Ennyw/mise/actions/workflows/ci.yml/badge.svg)](https://github.com/Ennyw/mise/actions/workflows/ci.yml)
-[![windows app](https://github.com/Ennyw/mise/actions/workflows/release.yml/badge.svg)](https://github.com/Ennyw/mise/actions/workflows/release.yml)
+[![Download for Windows](https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-DiskMind--Setup.exe-111111?style=for-the-badge)](https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe)
+[![Watch the film](https://img.shields.io/badge/%E2%96%B6%20Watch%20the%2048%20second%20film-555555?style=for-the-badge)](docs/DiskMind-launch.mp4)
+
+[![tests](https://github.com/Ennyw/diskmind/actions/workflows/ci.yml/badge.svg)](https://github.com/Ennyw/diskmind/actions/workflows/ci.yml)
+[![windows app](https://github.com/Ennyw/diskmind/actions/workflows/release.yml/badge.svg)](https://github.com/Ennyw/diskmind/actions/workflows/release.yml)
 ![on-device AI](https://img.shields.io/badge/AI-on--device-black)
 ![works offline](https://img.shields.io/badge/works-offline-black)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-black)
 ![license](https://img.shields.io/badge/license-MIT-black)
 
-<a href="docs/Mise-launch.mp4"><img src="docs/launch-preview.gif" alt="From the launch film: a pile of 244 files streams into seven drawers while a counter of loose files drops to two" width="760"></a>
+<a href="docs/DiskMind-launch.mp4"><img src="docs/launch-preview.gif" alt="From the launch film: a pile of 244 files streams into seven drawers while a counter of loose files drops to two" width="760"></a>
 
 <sub>From the launch film: 244 files put away in seconds. Click for the whole film, with sound. Every file name in it is made up.</sub>
 
-[Why Mise](#why-mise) · [How the AI works](#how-the-ai-works) · [Safety](#built-so-it-cant-lose-a-file) · [Install](#install) · [FAQ](#faq) · [Under the hood](#under-the-hood)
+[Why DiskMind](#why-diskmind) · [How the AI works](#how-the-ai-works) · [Safety](#built-so-it-cant-lose-a-file) · [Install](#install) · [FAQ](#faq) · [Under the hood](#under-the-hood)
 
 </div>
 
-## Why Mise
+## Why DiskMind
 
-Your Downloads folder is a pile because sorting it is boring, and file-type rules can't tell a screenshot from a holiday photo or an invoice from a CV. Mise can, because it reads what's inside.
+Your Downloads folder is a pile because sorting it is boring, and file-type rules can't tell a screenshot from a holiday photo or an invoice from a CV. DiskMind can, because it reads what's inside.
 
 | | |
 |---|---|
 | **On-device AI** | Two proven open models run on your processor through ONNX Runtime. No account, no API key, no cloud, no graphics card needed. The installer brings everything, so it works offline from the first minute. |
 | **Understands content** | Images are sorted into screenshots, photos, memes, characters and avatars, logos, artwork, thumbnails, product shots, backgrounds and photos of documents. Documents into invoices, CVs, tickets, bank letters, coursework, scripts and more. |
-| **Learns from you** | Move a file to a different drawer and Mise remembers. After a few examples, a classifier trained on your choices sorts the next ones your way. It trains on your PC in a fraction of a second. |
+| **Learns from you** | Move a file to a different drawer and DiskMind remembers. After a few examples, a classifier trained on your choices sorts the next ones your way. It trains on your PC in a fraction of a second. |
 | **Names things properly** | `download (2).png` becomes `Website screenshot, 14 Dec 2026.png`. `document (3).pdf` becomes `Train ticket, 5 Dec 2026.pdf`. Good names, and camera names like `IMG_1234`, are left alone. |
-| **One button** | Every loose file on your PC, in one place. *Tidy everything* puts away the ones Mise is sure about; the rest wait for you, with its three best guesses as one-click answers. |
-| **Keep it tidy** | One switch. From then on, new files Mise is sure about put themselves away. Files that were already there wait for you. |
-| **Find anything** | Type what you're looking for in your own words: *bank letter from March*, *someone wearing sunglasses*, *the zip I downloaded last week*. Mise searches every place at once by what's actually in each picture, what each document says, what a file was called before it was tidied, and when it arrived. If nothing matches, it says so rather than guessing. |
+| **One button** | Every loose file on your PC, in one place. *Tidy everything* puts away the ones DiskMind is sure about; the rest wait for you, with its three best guesses as one-click answers. |
+| **Keep it tidy** | One switch. From then on, new files DiskMind is sure about put themselves away. Files that were already there wait for you. |
+| **Find anything** | Type what you're looking for in your own words: *bank letter from March*, *someone wearing sunglasses*, *the zip I downloaded last week*. DiskMind searches every place at once by what's actually in each picture, what each document says, what a file was called before it was tidied, and when it arrived. If nothing matches, it says so rather than guessing. |
 | **Finds the mess for you** | It looks through every folder on your drives and offers the ones where you keep a jumble of your own files. Folders inside apps and games are never offered. |
 | **Space** | A map of every drive: the biggest folders and files as blocks you can click into, plus the largest files anywhere. Delete what you don't need, straight to the Recycle Bin. |
 | **Apps** | Every installed app, biggest first, with its real size. Uninstall opens the app's own uninstaller, the same one Windows uses. |
@@ -62,10 +64,10 @@ flowchart LR
   K -- no --> M[Needs you:<br>three one-click guesses]
 ```
 
-1. **Zero-shot image understanding.** [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) turns a picture into an embedding: a list of numbers that captures what it shows. Mise compares that with embeddings of short descriptions such as *"a screenshot of a website"* or *"a meme with text on top of a picture"*, and the closest description wins. No training on your files is needed for this. The same trick finds a one-word subject (*sunset*, *invoice*, *dog*) for naming.
+1. **Zero-shot image understanding.** [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) turns a picture into an embedding: a list of numbers that captures what it shows. DiskMind compares that with embeddings of short descriptions such as *"a screenshot of a website"* or *"a meme with text on top of a picture"*, and the closest description wins. No training on your files is needed for this. The same trick finds a one-word subject (*sunset*, *invoice*, *dog*) for naming.
 2. **Semantic document understanding.** Text from the first pages of a PDF, Word file or note is embedded with [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) and matched against descriptions of each kind of document. The title for the new name comes from the document itself.
-3. **Look-alikes go together.** If Mise is unsure about an image that is nearly identical to one it is sure about (a crop, another size, a re-save), the two embeddings are compared and the unsure one follows its twin.
-4. **Few-shot learning from your corrections.** Every file you move to a different drawer is saved as an example: its embedding and where you put it, in `~/.mise/memory.json`. Once two drawers have three examples each, a small logistic-regression classifier is trained on them. When it's at least 60% sure, it overrules the general model.
+3. **Look-alikes go together.** If DiskMind is unsure about an image that is nearly identical to one it is sure about (a crop, another size, a re-save), the two embeddings are compared and the unsure one follows its twin.
+4. **Few-shot learning from your corrections.** Every file you move to a different drawer is saved as an example: its embedding and where you put it, in `~/.diskmind/memory.json`. Once two drawers have three examples each, a small logistic-regression classifier is trained on them. When it's at least 60% sure, it overrules the general model.
 5. **Search by what's in a picture.** CLIP's text encoder puts your words in the same space as the pictures, so *red car at the beach* can find a photo nobody ever named. Each match is judged against about 150 everyday descriptions (*a photo of a dog*, *a screenshot*, *a plain background*): a picture only counts if your words describe it better than those do, so a search with no real match returns nothing instead of the most average pictures.
 6. **Knowing when it doesn't know.** If no answer clearly wins, the file goes under *Needs you* instead of being guessed.
 
@@ -78,63 +80,63 @@ flowchart LR
 | all-MiniLM-L6-v2 (Sentence Transformers) | What a document is about | 90 MB | Any 64-bit processor, through ONNX Runtime |
 | Your classifier | Sorting like you do | A few KB | Plain NumPy, trained on your PC |
 
-The models are converted from the originals by [`tools/export_models.py`](tools/export_models.py) on every release. The release build checks that the converted models give the same answers as the originals on a mixed test set of screenshots, pages of text, captioned pictures, logos and photos, and on a dozen kinds of document. For 1.0 they match on every one (cosine similarity 0.99999). Smaller 8-bit versions are tried as well and only ship if they pass the same check; for 1.0 they didn't (the image model agreed on 88% of pictures), so Mise ships full precision rather than trade accuracy for size. The full report is attached to each release as `model-report.json`.
+The models are converted from the originals by [`tools/export_models.py`](tools/export_models.py) on every release. The release build checks that the converted models give the same answers as the originals on a mixed test set of screenshots, pages of text, captioned pictures, logos and photos, and on a dozen kinds of document. For 1.0 they match on every one (cosine similarity 0.99999). Smaller 8-bit versions are tried as well and only ship if they pass the same check; for 1.0 they didn't (the image model agreed on 88% of pictures), so DiskMind ships full precision rather than trade accuracy for size. The full report is attached to each release as `model-report.json`.
 
-On a real 244-file, 1.2 GB desktop folder, Mise sorted everything into 60 folders in about 20 seconds, and undo restored every file byte for byte.
+On a real 244-file, 1.2 GB desktop folder, DiskMind sorted everything into 60 folders in about 20 seconds, and undo restored every file byte for byte.
 
 ## Built so it can't lose a file
 
-| Mise will never | Because |
+| DiskMind will never | Because |
 |---|---|
 | Delete anything by itself | Tidying never deletes: duplicates go to a drawer you check yourself. In Space, only what you choose is deleted, after you confirm, and it goes to the Recycle Bin so you can put it back |
-| Delete what Windows or an app needs | Space refuses Windows, Program Files and app-data folders, anything inside an installed app or game, your everyday places themselves and Mise's own files. Apps are removed only by their own uninstaller |
+| Delete what Windows or an app needs | Space refuses Windows, Program Files and app-data folders, anything inside an installed app or game, your everyday places themselves and DiskMind's own files. Apps are removed only by their own uninstaller |
 | Overwrite anything | Clashing names get a number: `notes (2).txt` |
 | Move a file you didn't approve | Nothing moves until you click Tidy, unless you turned on Keep it tidy, and even then only new files it's sure about that have sat untouched for 45 seconds |
 | Leave a half-finished mess | The undo record is written before the first file moves, so even a crash or power cut can be undone. If a move fails during a tidy you started, everything already moved goes back |
 | Get stuck on a file you're using | Keep it tidy leaves files that are open in another program where they are and tidies the rest |
-| Act on stale information | If a file changed since the scan, Mise refuses to move it |
+| Act on stale information | If a file changed since the scan, DiskMind refuses to move it |
 | Touch what isn't loose | Folders, shortcuts, hidden and system files, and downloads still in progress stay where they are |
 | Break Windows or a program | It refuses Windows, Program Files and app-data folders, the top of your Windows drive, program folders and code projects, and keeps every new path short enough for Windows |
 | Download your cloud files | Files that live only in OneDrive are sorted by type without being opened |
-| Send your files anywhere | The models run on your PC, and Find searches on your PC too. Mise makes no network requests and has no analytics |
+| Send your files anywhere | The models run on your PC, and Find searches on your PC too. DiskMind makes no network requests and has no analytics |
 
-Every tidy is in History with an Undo button. These rules are covered by [the tests](tests/test_core.py), including ones that simulate a crash mid-tidy and a file locked by another program, and every release is tested by installing it, sorting made-up files with the AI, undoing, and uninstalling. Mise has also planned every folder on a whole PC, 2.5 million files in 287,000 folders, without one clash or overwrite.
+Every tidy is in History with an Undo button. These rules are covered by [the tests](tests/test_core.py), including ones that simulate a crash mid-tidy and a file locked by another program, and every release is tested by installing it, sorting made-up files with the AI, undoing, and uninstalling. DiskMind has also planned every folder on a whole PC, 2.5 million files in 287,000 folders, without one clash or overwrite.
 
 ## Install
 
-**Windows 10 or 11 (64-bit):** download [**Mise-Setup.exe**](https://github.com/Ennyw/mise/releases/latest/download/Mise-Setup.exe) (about 270 MB) and run it. It installs for you only, without asking for admin rights, and adds Mise to the Start Menu. Mise opens straight away and starts reading your Desktop, Downloads, Documents, Pictures, Videos and Music. Reading changes nothing.
+**Windows 10 or 11 (64-bit):** download [**DiskMind-Setup.exe**](https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe) (about 270 MB) and run it. It installs for you only, without asking for admin rights, and adds DiskMind to the Start Menu. DiskMind opens straight away and starts reading your Desktop, Downloads, Documents, Pictures, Videos and Music. Reading changes nothing.
 
-Mise isn't code-signed yet, so Windows SmartScreen may say it "protected your PC". Choose **More info**, then **Run anyway**. Each release lists SHA-256 checksums so you can check your download.
+DiskMind isn't code-signed yet, so Windows SmartScreen may say it "protected your PC". Choose **More info**, then **Run anyway**. Each release lists SHA-256 checksums so you can check your download.
 
-Uninstalling removes the app but keeps `%USERPROFILE%\.mise` (settings, history and what Mise has learned), so past tidies can still be undone if you reinstall.
+Uninstalling removes the app but keeps `%USERPROFILE%\.diskmind` (settings, history and what DiskMind has learned), so past tidies can still be undone if you reinstall.
 
 ### From source (Windows, macOS, Linux)
 
 You need Python 3.10 or newer.
 
 ```powershell
-git clone https://github.com/Ennyw/mise
-cd mise
+git clone https://github.com/Ennyw/diskmind
+cd diskmind
 pip install -r requirements.txt
-python -m mise
+python -m diskmind
 ```
 
-From source, Mise runs the original models with PyTorch, downloading them once (about 700 MB). To run the converted ONNX versions instead (no PyTorch needed), unzip `mise-models.zip` from the [latest release](https://github.com/Ennyw/mise/releases/latest) into `~/.mise/models` and `pip install onnxruntime tokenizers`. Without any AI packages Mise still works, sorting by file type.
+From source, DiskMind runs the original models with PyTorch, downloading them once (about 700 MB). To run the converted ONNX versions instead (no PyTorch needed), unzip `diskmind-models.zip` from the [latest release](https://github.com/Ennyw/diskmind/releases/latest) into `~/.diskmind/models` and `pip install onnxruntime tokenizers`. Without any AI packages DiskMind still works, sorting by file type.
 
-`python -m mise shortcut` adds it to the Start Menu and Desktop. To try it on fake files first: `python demo/make_demo.py "C:\Temp\Messy Downloads"`, then *Add another folder* at the bottom of the home screen.
+`python -m diskmind shortcut` adds it to the Start Menu and Desktop. To try it on fake files first: `python demo/make_demo.py "C:\Temp\Messy Downloads"`, then *Add another folder* at the bottom of the home screen.
 
 <details>
 <summary><b>Command line</b></summary>
 
 ```powershell
-python -m mise plan  "C:\Users\you\Downloads"     # show what would move where; changes nothing
-python -m mise apply "C:\Users\you\Downloads"     # scan and move in one go
-python -m mise undo                               # undo the most recent run
-python -m mise history                            # list past runs
-python -m mise learn "D:\Photos sorted by hand"   # learn from folders you've already organised
+python -m diskmind plan  "C:\Users\you\Downloads"     # show what would move where; changes nothing
+python -m diskmind apply "C:\Users\you\Downloads"     # scan and move in one go
+python -m diskmind undo                               # undo the most recent run
+python -m diskmind history                            # list past runs
+python -m diskmind learn "D:\Photos sorted by hand"   # learn from folders you've already organised
 ```
 
-Add `--no-ai` to `plan` or `apply` to sort by file type only. Set `MISE_HOME` to keep settings and history somewhere else.
+Add `--no-ai` to `plan` or `apply` to sort by file type only. Set `DISKMIND_HOME` to keep settings and history somewhere else.
 
 </details>
 
@@ -144,13 +146,13 @@ Add `--no-ai` to `plan` or `apply` to sort by file type only. Set `MISE_HOME` to
 
 **Does it send my files anywhere?** No. Everything happens on your PC. The installed app makes no network requests at all.
 
-**What if it gets something wrong?** Change it before tidying with one click, or undo afterwards. Either way Mise learns from the correction.
+**What if it gets something wrong?** Change it before tidying with one click, or undo afterwards. Either way DiskMind learns from the correction.
 
 **Which folders does it touch?** Your everyday places (Desktop, Downloads, Documents, Pictures, Videos, Music) plus any you add, and only loose files at the top of them. Open a place and choose *Stop looking after* to leave it out. In Pictures, image drawers sit at the top (Pictures\Screenshots), and videos in Videos or music in Music stay put. It creates subfolders there and moves files into them.
 
-**Why "Mise"?** From *mise en place*, the kitchen habit of having everything in its place before you start.
+**Why "DiskMind"?** It's an AI that understands what's on your disk: what each file is, where it belongs, and what's taking up the space. Until version 1.7 it was called Mise.
 
-![Mise in dark mode: 27 loose files in Downloads flowing into 9 drawers, the newest image, one file that needs a decision and the Autopilot switch](docs/flow.jpg)
+![DiskMind in dark mode: 27 loose files in Downloads flowing into 9 drawers, the newest image, and the Keep it tidy switch](docs/flow.jpg)
 
 <table>
 <tr>
@@ -162,7 +164,7 @@ Add `--no-ai` to `plan` or `apply` to sort by file type only. Set `MISE_HOME` to
 ## Under the hood
 
 ```
-mise/
+diskmind/
   core.py        planning, safe apply, rollback, undo, history, learning (standard library only)
   ai.py          CLIP + MiniLM on ONNX Runtime or PyTorch, and the classifier that learns from you
   server.py      local app server on 127.0.0.1: folder watcher, scan queue, Keep it tidy, per-launch token
@@ -175,7 +177,7 @@ tests/           safety tests that need no AI models
 docs/video/      the launch film, drawn in code and rendered frame by frame
 ```
 
-The interface only listens on `127.0.0.1`. Each launch makes a random token that every request must carry, so other websites in your browser can't talk to Mise, and a strict Content-Security-Policy stops the page loading anything from outside. Releases are built and tested by [GitHub Actions](.github/workflows/release.yml) from this repository.
+The interface only listens on `127.0.0.1`. Each launch makes a random token that every request must carry, so other websites in your browser can't talk to DiskMind, and a strict Content-Security-Policy stops the page loading anything from outside. Releases are built and tested by [GitHub Actions](.github/workflows/release.yml) from this repository.
 
 ```powershell
 python -m unittest discover tests
@@ -183,7 +185,7 @@ python -m unittest discover tests
 
 ## Contributing
 
-Bug reports and ideas are welcome in [Issues](https://github.com/Ennyw/mise/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) to run Mise from source and [SECURITY.md](SECURITY.md) to report a security problem privately. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Bug reports and ideas are welcome in [Issues](https://github.com/Ennyw/diskmind/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) to run DiskMind from source and [SECURITY.md](SECURITY.md) to report a security problem privately. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

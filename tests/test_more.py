@@ -1,4 +1,10 @@
 """Space, Apps and Find. Nothing here deletes, uninstalls or opens anything for real."""
+import os as _os
+import tempfile as _tempfile
+
+# Never touch the real ~/.diskmind (or move a real ~/.mise) from the tests: use a throwaway home.
+_os.environ["DISKMIND_HOME"] = _os.environ.get("DISKMIND_TEST_HOME") or _tempfile.mkdtemp(prefix="diskmind-test-")
+
 import os
 import shutil
 import subprocess
@@ -7,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-from mise import apps, core, find, space
+from diskmind import apps, core, find, space
 
 
 def write(path, size=10):
@@ -19,7 +25,7 @@ def write(path, size=10):
 
 class Space(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="mise-space-")
+        self.tmp = tempfile.mkdtemp(prefix="diskmind-space-")
         self.keep = mock.patch.object(space, "KEEP", 100)
         self.keep.start()
         space.Scan.drives, space.Scan.top, space.Scan.found, space.Scan.stop = {}, [], [], False
@@ -92,7 +98,7 @@ class Space(unittest.TestCase):
 
 class Deleting(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="mise-del-")
+        self.tmp = tempfile.mkdtemp(prefix="diskmind-del-")
         self.tops = mock.patch.object(space, "system_tops", lambda: [])     # the temp folder lives in AppData
         self.tops.start()
 
@@ -106,7 +112,7 @@ class Deleting(unittest.TestCase):
         self.assertIn("user folder", space.deletable(home))
         self.assertIn("Your own files", space.deletable(os.path.dirname(home)))
         self.assertIn("isn't there", space.deletable(os.path.join(self.tmp, "nope")))
-        self.assertIn("Mise needs", space.deletable(core.HOME) if os.path.exists(core.HOME) else "Mise needs")
+        self.assertIn("DiskMind needs", space.deletable(core.HOME) if os.path.exists(core.HOME) else "DiskMind needs")
 
     def test_refuses_windows_and_program_folders(self):
         self.tops.stop()
@@ -126,7 +132,7 @@ class Deleting(unittest.TestCase):
         self.assertIn("installed app or game", space.deletable(other))
 
     def test_an_everyday_place_itself_is_refused(self):
-        from mise import server
+        from diskmind import server
         place = os.path.join(self.tmp, "Downloads")
         os.makedirs(place)
         with mock.patch.object(server, "known_places", lambda: [place]):
@@ -244,7 +250,7 @@ class Find(unittest.TestCase):
         img = np.vstack([img, np.array([[0.98, 0.05, 0.1]], np.float16)])
         has = np.array([False] * (len(self.files) - 1) + [True])
         with mock.patch.multiple(find.Index, img=img, has_img=has, bank=None), \
-                mock.patch("mise.ai.models", lambda: fake), mock.patch("mise.ai.can_search_images", lambda: True), \
+                mock.patch("diskmind.ai.models", lambda: fake), mock.patch("diskmind.ai.can_search_images", lambda: True), \
                 mock.patch.object(find, "BANK", ["a photo of a dog", "a plain background"]):
             self.assertIn("IMG_0042.jpg", self.names("cat"))
             self.assertEqual(self.names("dog"), [])  # nothing shows a dog, so nothing is shown
@@ -264,3 +270,45 @@ class Find(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RenamedHome(unittest.TestCase):
+    """DiskMind was called Mise: its ~/.mise folder must move to ~/.diskmind with everything in it."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.old, self.new = os.path.join(self.tmp, ".mise"), os.path.join(self.tmp, ".diskmind")
+        self.env = mock.patch.dict(os.environ, {}, clear=False)
+        self.env.start()
+        os.environ.pop("DISKMIND_HOME", None)
+        os.environ.pop("MISE_HOME", None)
+
+    def tearDown(self):
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_old_folder_moves_with_its_history(self):
+        from diskmind import home
+        os.makedirs(os.path.join(self.old, "history"))
+        with open(os.path.join(self.old, "history", "run1.json"), "w") as f:
+            f.write("{}")
+        self.assertEqual(home.find_home(self.old, self.new), self.new)
+        self.assertTrue(os.path.isfile(os.path.join(self.new, "history", "run1.json")))
+        self.assertFalse(os.path.exists(self.old))
+
+    def test_existing_new_folder_is_never_overwritten(self):
+        from diskmind import home
+        os.makedirs(self.old)
+        os.makedirs(self.new)
+        self.assertEqual(home.find_home(self.old, self.new), self.new)
+        self.assertTrue(os.path.isdir(self.old))
+
+    def test_old_folder_in_use_keeps_working(self):
+        from diskmind import home
+        os.makedirs(self.old)
+        with mock.patch("os.rename", side_effect=OSError("in use")):
+            self.assertEqual(home.find_home(self.old, self.new), self.old)
+
+    def test_fresh_install(self):
+        from diskmind import home
+        self.assertEqual(home.find_home(self.old, self.new), self.new)

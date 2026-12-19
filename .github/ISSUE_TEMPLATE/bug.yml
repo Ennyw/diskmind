@@ -1,17 +1,17 @@
 name: Something went wrong
-description: Mise did something unexpected, or didn't do something it should
+description: DiskMind did something unexpected, or didn't do something it should
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
         Thanks for reporting. Please don't paste real file names you'd rather keep private: "a PDF invoice" is enough.
-        If a tidy went wrong, open History in Mise and press Undo first. It puts every file back.
+        If a tidy went wrong, open History in DiskMind and press Undo first. It puts every file back.
   - type: textarea
     id: what
     attributes:
       label: What happened
-      description: What you did, what you expected, and what Mise did instead.
+      description: What you did, what you expected, and what DiskMind did instead.
     validations:
       required: true
   - type: dropdown
@@ -30,5 +30,5 @@ body:
     id: output
     attributes:
       label: Error text
-      description: Anything Mise showed, or printed in the terminal.
+      description: Anything DiskMind showed, or printed in the terminal.
       render: text

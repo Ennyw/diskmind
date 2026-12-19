@@ -1,4 +1,4 @@
-/* Mise. Frosted glass over ribbons of files fanning out into drawers. Dark by default. */
+/* DiskMind. Frosted glass over ribbons of files fanning out into drawers. Dark by default. */
 :root, :root[data-theme="dark"] {
   --bg: #0f0e0d;
   --glow-a: rgba(240, 136, 79, .20);

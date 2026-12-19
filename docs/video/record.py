@@ -1,4 +1,4 @@
-"""Record the Mise launch film to docs/Mise-launch.mp4, and a short preview GIF for the README.
+"""Record the DiskMind launch film to docs/DiskMind-launch.mp4, and a short preview GIF for the README.
 
 Uses only what is already on a Windows PC: Microsoft Edge opens docs/video/film.html headless, draws every
 frame at an exact time, encodes it with WebCodecs (H.264 video, AAC audio from an offline render of the score)
@@ -53,9 +53,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 head["vdesc"] = base64.b64decode(head["vdesc"])
                 # AAC-LC, 48 kHz, stereo, if the encoder didn't say
                 head["adesc"] = base64.b64decode(head["adesc"]) if head["adesc"] else bytes([0x11, 0x90])
-                out = os.path.join(DOCS, "Mise-launch.mp4")
+                out = os.path.join(DOCS, "DiskMind-launch.mp4")
                 secs = mp4.write(out, head, video, audio)
-                print(f"saved docs/Mise-launch.mp4 ({os.path.getsize(out) / 1e6:.1f} MB, {secs:.1f} s, "
+                print(f"saved docs/DiskMind-launch.mp4 ({os.path.getsize(out) / 1e6:.1f} MB, {secs:.1f} s, "
                       f"{len(video)} frames at {head['fps']} fps)")
             done.set()
         elif self.path.startswith("/error"):
@@ -71,7 +71,7 @@ def run(query, timeout):
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     edge = next(p for p in EDGE if os.path.exists(p))
-    profile = tempfile.mkdtemp(prefix="mise-film-")
+    profile = tempfile.mkdtemp(prefix="diskmind-film-")
     url = f"http://127.0.0.1:{srv.server_port}/video/film.html?{query}"
     proc = subprocess.Popen([edge, "--headless=new", f"--user-data-dir={profile}", "--window-size=1920,1080",
                              "--disable-background-timer-throttling",

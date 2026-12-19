@@ -1,4 +1,4 @@
-"""Make a messy demo folder full of made-up files, for trying Mise safely and for the README screenshots.
+"""Make a messy demo folder full of made-up files, for trying DiskMind safely and for the README screenshots.
 
   python demo/make_demo.py [folder]      (default: ./demo/Messy Downloads)
 """
@@ -100,7 +100,7 @@ def poster(name, days, title="SUMMER", hue=0):
 
 
 def pdf(name, lines, days):
-    """a tiny real PDF with selectable text, so Mise can read it"""
+    """a tiny real PDF with selectable text, so DiskMind can read it"""
     esc = lambda s: s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
     ops = ["BT", "/F1 22 Tf", "72 760 Td", f"({esc(lines[0])}) Tj", "/F1 12 Tf"]
     for line in lines[1:]:

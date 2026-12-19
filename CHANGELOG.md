@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.7.0 (2026-12-19)
+
+**Mise is now DiskMind.**
+
+The old name clashed with a popular developer tool, so people searching for it couldn't find it. DiskMind
+says what it is: an AI that understands what's on your disk.
+
+- Upgrading just works. The installer replaces Mise with DiskMind, removes the old program folder and
+  shortcuts, and your settings, what the AI has learned and every past tidy (still undoable) move from
+  `~/.mise` to `~/.diskmind` the first time DiskMind starts.
+- The release build now tests that upgrade: it installs the real Mise 1.6.0, adds history, upgrades to
+  DiskMind, and checks the old folder is gone and the history moved.
+- New screenshots and a re-rendered launch film, with demo files only.
+- `tools/screenshots.py` retakes the README screenshots by clicking through the app in a headless Edge,
+  with nothing to install.
+
+Entries below are from when it was called Mise.
+
 ## 1.6.0 (2026-12-19)
 
 **A glass look.**

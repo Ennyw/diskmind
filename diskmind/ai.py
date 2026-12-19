@@ -1,4 +1,4 @@
-"""Mise's content understanding: two small, free models that run on your own computer.
+"""DiskMind's content understanding: two small, free models that run on your own computer.
 
 Images    -> CLIP ViT-B/32 (openai/clip-vit-base-patch32): category + a short subject for naming
 Documents -> text from PDF/Word/txt, embedded with all-MiniLM-L6-v2: category + a title for naming
@@ -9,7 +9,7 @@ Two ways to run the same models:
   onnx   ONNX Runtime with the converted models in a `models` folder (what the Windows app ships:
          about 110 MB, runs on any processor, no download, no PyTorch)
   torch  PyTorch + transformers, downloading the original models once from Hugging Face (running from source)
-Set MISE_BACKEND=torch or onnx to choose; otherwise Mise uses onnx when it can.
+Set DISKMIND_BACKEND=torch or onnx to choose; otherwise DiskMind uses onnx when it can.
 """
 import hashlib
 import json
@@ -37,10 +37,10 @@ def read_json(path):
         return json.load(f)
 
 
-MISE_HOME = os.environ.get("MISE_HOME") or os.path.join(os.path.expanduser("~"), ".mise")
+from .home import HOME as DISKMIND_HOME  # noqa: E402  (~/.diskmind, moved from ~/.mise if needed)
 CLIP_ID, TEXT_ID = "openai/clip-vit-base-patch32", "sentence-transformers/all-MiniLM-L6-v2"
 
-# ---------------------------------------------------------------- what Mise asks the models
+# ---------------------------------------------------------------- what DiskMind asks the models
 IMAGE_CATS = {
     "Images/Memes": ["a meme with text on top of a picture", "a funny internet meme", "a reaction image",
                      "a two-panel meme with captions", "a photo of a famous person with a funny caption"],
@@ -116,10 +116,10 @@ def normalize(x):
 
 # ---------------------------------------------------------------- where the converted models live
 def models_dir():
-    places = [os.environ.get("MISE_MODELS")]
+    places = [os.environ.get("DISKMIND_MODELS")]
     if getattr(sys, "frozen", False):
         places.append(os.path.join(os.path.dirname(sys.executable), "models"))
-    places.append(os.path.join(MISE_HOME, "models"))
+    places.append(os.path.join(DISKMIND_HOME, "models"))
     for p in places:
         if p and os.path.isfile(os.path.join(p, "labels.npz")):
             return p
@@ -141,11 +141,11 @@ def _onnx_possible():
     return True
 
 
-BACKEND = os.environ.get("MISE_BACKEND") or ("onnx" if _onnx_possible() else "torch")
+BACKEND = os.environ.get("DISKMIND_BACKEND") or ("onnx" if _onnx_possible() else "torch")
 
 if BACKEND == "torch":
-    try:   # optional ~/.mise/config.json: {"hf_home": "D:/models"} to keep the ~700 MB of models off drive C:
-        _cfg = read_json(os.path.join(MISE_HOME, "config.json"))
+    try:   # optional ~/.diskmind/config.json: {"hf_home": "D:/models"} to keep the ~700 MB of models off drive C:
+        _cfg = read_json(os.path.join(DISKMIND_HOME, "config.json"))
         if _cfg.get("hf_home"):
             os.environ.setdefault("HF_HOME", _cfg["hf_home"])
     except (OSError, ValueError):
@@ -157,7 +157,7 @@ if BACKEND == "torch":
            ("models--openai--clip-vit-base-patch32", "models--sentence-transformers--all-MiniLM-L6-v2")):
         os.environ.setdefault("HF_HUB_OFFLINE", "1")      # models already downloaded: never touch the network
     MODELS_READY = os.environ.get("HF_HUB_OFFLINE") == "1"
-    import torch      # ImportError here means "no AI": Mise then sorts by file type only
+    import torch      # ImportError here means "no AI": DiskMind then sorts by file type only
 else:
     MODELS_READY = True
 
@@ -192,7 +192,7 @@ class OnnxModels:
     def clip_text(self, texts):
         """CLIP embeddings for short phrases: the same space as images, so words can find pictures"""
         if self.ctxt is None:
-            raise ImportError("this copy of Mise has no CLIP text encoder")
+            raise ImportError("this copy of DiskMind has no CLIP text encoder")
         out = []
         for t in texts:
             enc = self.ctok.encode(t)
@@ -384,7 +384,7 @@ def safe_name(s, n=40):
 
 
 # ---------------------------------------------------------------- memory: learn from where you put things
-MEMORY = os.path.join(MISE_HOME, "memory.json")
+MEMORY = os.path.join(DISKMIND_HOME, "memory.json")
 
 
 def load_memory():
@@ -394,7 +394,7 @@ def load_memory():
 
 
 def save_memory(mem):
-    os.makedirs(MISE_HOME, exist_ok=True)
+    os.makedirs(DISKMIND_HOME, exist_ok=True)
     tmp = MEMORY + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(mem, f)
@@ -408,7 +408,7 @@ def memory_stats():
 
 
 class SoftmaxClassifier:
-    """multinomial logistic regression with L2, fitted by gradient descent: what Mise learns from your corrections.
+    """multinomial logistic regression with L2, fitted by gradient descent: what DiskMind learns from your corrections.
     Small and dependency-free; same interface as scikit-learn's (classes_, predict_proba)."""
 
     def __init__(self, X, y, C=4.0, iters=1500, lr=4.0):

@@ -1,6 +1,6 @@
 """Apps: what's installed, how much room each takes, and its own uninstaller.
 
-The list comes from the same place Windows Settings reads it (the Uninstall keys in the registry). Mise
+The list comes from the same place Windows Settings reads it (the Uninstall keys in the registry). DiskMind
 never removes an app's files itself: Uninstall starts the uninstaller the app was installed with, so
 the app and Windows ask you to confirm, and an app that needs admin rights shows the usual prompt.
 """

@@ -1,4 +1,4 @@
-"""Mise core: plan where every loose file in a folder should go, apply it safely, undo it exactly.
+"""DiskMind core: plan where every loose file in a folder should go, apply it safely, undo it exactly.
 
 Safety rules, enforced here and covered by tests/test_core.py:
 - never deletes and never overwrites anything
@@ -7,7 +7,7 @@ Safety rules, enforced here and covered by tests/test_core.py:
 - keeps every new path short enough for Windows (260 characters)
 - refuses to apply if a file changed since it was planned, or if a destination is invalid or taken
 - if anything fails part-way, every move already made is rolled back
-- every applied run is logged in ~/.mise/history and can be undone
+- every applied run is logged in ~/.diskmind/history and can be undone
 """
 import hashlib
 import json
@@ -19,7 +19,7 @@ import tempfile
 import time
 from collections import defaultdict
 
-HOME = os.environ.get("MISE_HOME") or os.path.join(os.path.expanduser("~"), ".mise")
+from .home import HOME  # noqa: E402  (~/.diskmind, moved from ~/.mise if needed)
 HISTORY = os.path.join(HOME, "history")
 
 TYPES = {
@@ -228,7 +228,7 @@ CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000     # offline, recall-on-open, recall-o
 
 
 def cloud_only(st):
-    """True for a file whose contents live only in the cloud: reading it would download it, so Mise doesn't"""
+    """True for a file whose contents live only in the cloud: reading it would download it, so DiskMind doesn't"""
     return bool(getattr(st, "st_file_attributes", 0) & CLOUD_ONLY)
 
 
@@ -236,7 +236,7 @@ HIDDEN_OR_SYSTEM = 0x2 | 0x4
 
 
 def hidden(st):
-    """Windows' hidden or system flag: boot files, swap files, NTUSER.DAT and the like are never Mise's to move"""
+    """Windows' hidden or system flag: boot files, swap files, NTUSER.DAT and the like are never DiskMind's to move"""
     return bool(getattr(st, "st_file_attributes", 0) & HIDDEN_OR_SYSTEM)
 
 
@@ -252,7 +252,7 @@ def _under(path, top):
 
 
 def protected(root):
-    """why Mise won't tidy root, or None. Moving files out of these would break Windows or a program."""
+    """why DiskMind won't tidy root, or None. Moving files out of these would break Windows or a program."""
     real = lambda x: os.path.normcase(os.path.realpath(x))      # full long names: C:\\Users\\RUNNER~1 and friends
     p = real(root)
     if os.name == "nt":
@@ -264,7 +264,7 @@ def protected(root):
             top = os.environ.get(var)
             in_temp = var == "LOCALAPPDATA" and _under(p, temp) and p != temp     # a scratch folder in Temp is fine
             if top and _under(p, real(top)) and not in_temp:
-                return "Windows and your programs keep their own files here. Mise won't move them."
+                return "Windows and your programs keep their own files here. DiskMind won't move them."
     try:
         entries = list(os.scandir(root))
         names = [e.name.lower() for e in entries]
@@ -279,7 +279,7 @@ def protected(root):
 
 
 def loose(name):
-    """a file Mise should consider: not system, hidden, an Office lock file or a download still in progress"""
+    """a file DiskMind should consider: not system, hidden, an Office lock file or a download still in progress"""
     low = name.lower()
     return low not in SKIP and not name.startswith(("~$", ".")) and not low.endswith(PARTIAL) and not low.endswith(STAYS)
 
@@ -430,7 +430,7 @@ def add_ai(root, moves, say):
             retarget(root, moves, m, cat, ai.safe_name(image_label(r, cat)))
             m["why"], m["kind"], m["emb"] = why, "image", [round(float(x), 5) for x in e]
             m["alts"] = [c for c in r.get("alts", []) if c != m["dest"].rsplit("/", 1)[0]][:3]
-        # an unsure image that is near-identical to one Mise is sure about (another size, a crop, a re-save) goes with it
+        # an unsure image that is near-identical to one DiskMind is sure about (another size, a crop, a re-save) goes with it
         sure = [(m, e) for m, e in zip(imgs, embs) if e is not None and m.get("kind") == "image" and not m["unsure"]]
         unsure = [(m, e) for m, e in zip(imgs, embs) if e is not None and m["unsure"]]
         if sure and unsure:
@@ -628,7 +628,7 @@ def _rollback(root, done, made):
             continue
         os.rename(src, dst)
         back += 1
-    for d in reversed(made):                     # only folders Mise created, and only if empty
+    for d in reversed(made):                     # only folders DiskMind created, and only if empty
         if os.path.isdir(d) and not os.listdir(d):
             os.rmdir(d)
     return back, skipped

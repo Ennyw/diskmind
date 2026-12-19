@@ -1,4 +1,4 @@
-"""Entry point of the Windows app (Mise.exe)."""
+"""Entry point of the Windows app (DiskMind.exe)."""
 import os
 import sys
 
@@ -8,10 +8,10 @@ if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
 if "--self-test" in sys.argv:
-    from mise.selftest import run
+    from diskmind.selftest import run
     i = sys.argv.index("--self-test")
-    sys.exit(run(sys.argv[i + 1] if len(sys.argv) > i + 1 else "mise-selftest.txt"))
+    sys.exit(run(sys.argv[i + 1] if len(sys.argv) > i + 1 else "diskmind-selftest.txt"))
 
-from mise.__main__ import main  # noqa: E402
+from diskmind.__main__ import main  # noqa: E402
 
 main()

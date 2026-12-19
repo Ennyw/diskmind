@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Mise launch film</title>
+<title>DiskMind launch film</title>
 <!--
-  The Mise launch film, drawn on a canvas with a score synthesised by Web Audio.
+  The DiskMind launch film, drawn on a canvas with a score synthesised by Web Audio.
   Open it from a local web server to watch it (python -m http.server, then /video/film.html).
-  `python docs/video/record.py` renders every frame at 60 fps and encodes docs/Mise-launch.mp4.
+  `python docs/video/record.py` renders every frame at 60 fps and encodes docs/DiskMind-launch.mp4.
   Every file name in it is made up.
 -->
 <style>
@@ -24,7 +24,7 @@ let g = cv.getContext("2d");
 const q = new URLSearchParams(location.search);
 
 // ---------------------------------------------------------------- palettes and type
-// The mess lives in the dark. When Mise arrives the lights come on, and everything after is warm and bright.
+// The mess lives in the dark. When DiskMind arrives the lights come on, and everything after is warm and bright.
 const DARK = {
   name: "dark", bg: "#100e0c", ink: "#f4f1ec", ink2: "#bdb5ab", ink3: "#7c766e", accent: "#f0884f",
   glow: "240,136,79", ga: .16, glow2: "236,238,92", gb: .05, vig: "0,0,0", va: .6, shadow: "rgba(0,0,0,.65)",
@@ -362,7 +362,7 @@ function titles(t) {
   caption("This is your Downloads folder.", 960, 800, F.disp(54), P.ink, t, 1.6, 3.9, "center");
   caption("You keep meaning to sort it.", 960, 560, F.disp(76), P.ink, t, 8.6, 10.05, "center");
   caption("You never will.", 960, 560, F.disp(76), P.ink, t, 10.05, 11.05, "center", 0);
-  caption("Mise sorts it for you.", 960, 680, F.disp(68), LIGHT.ink, t, 11.75, 13.3, "center");
+  caption("DiskMind sorts it for you.", 960, 680, F.disp(68), LIGHT.ink, t, 11.75, 13.3, "center");
   caption("It looks inside every file.", 120, 150, F.disp(66), P.ink, t, 13.5, 20.1);
   caption("Two small AI models on your own graphics card.", 120, 212, F.text(32), P.ink2, t, 14.0, 16.9);
   caption("Nothing is uploaded. Nothing leaves your computer.", 120, 212, F.text(32), P.ink2, t, 16.9, 20.1, "left", 0);
@@ -413,7 +413,7 @@ function autopilot(t) {
   if (t < 36.6 || t > 41.8) return;
   const out = 1 - E.in(seg(t, 41.3, 41.75));
   g.save(); g.globalAlpha = out;
-  caption("Turn on Autopilot.", 120, 300, F.disp(78), P.ink, t, 36.75, 41.8);
+  caption("Turn on Keep it tidy.", 120, 300, F.disp(78), P.ink, t, 36.75, 41.8);
   caption("New files find their own place.", 120, 372, F.text(34), P.ink2, t, 37.0, 41.8);
   caption("You don't lift a finger.", 120, 420, F.text(34), P.ink2, t, 37.2, 41.8);
   const on = E.back(seg(t, 37.5, 37.85)), sx = 120, sy = 500, vis = seg(t, 36.9, 37.3);
@@ -446,7 +446,7 @@ function autopilot(t) {
     g.globalAlpha = out * k;
     g.shadowColor = "rgba(60,30,10,.3)"; g.shadowBlur = 30; g.shadowOffsetY = 10;
     rr(x, y, w, 70, 35); g.fillStyle = "#1a1613"; g.fill(); g.shadowColor = "transparent";
-    text("Autopilot put 1 file away", x + 34, y + 45, F.disp(27), "#f4f1ec", "left", 1, 0, false);
+    text("Put 1 file away for you", x + 34, y + 45, F.disp(27), "#f4f1ec", "left", 1, 0, false);
     text("Undo", x + w - 34, y + 45, F.semi(27), ORANGE, "right", 1, 0, false);
   }
   g.restore();
@@ -463,10 +463,10 @@ function endCard(t) {
     stamp(f, 960 + Math.cos(ang) * r, 400 + Math.sin(ang) * r * .55, ang, lerp(.9, .2, e), 1 - seg(m, .8, 1), 1);
   }
   folder(960, 400, 180 * k, Math.max(0, 1 - seg(t, 42.2, 42.6)) * seg(t, 41.65, 41.9));
-  caption("Mise", 960, 645, F.disp(156), P.ink, t, 42.0, 99, "center", 34);
-  caption("Every file in its place.", 960, 720, F.text(40), P.ink2, t, 42.35, 99, "center");
+  caption("DiskMind", 960, 645, F.disp(156), P.ink, t, 42.0, 99, "center", 34);
+  caption("AI file organizer and disk cleaner.", 960, 720, F.text(40), P.ink2, t, 42.35, 99, "center");
   caption("Free, offline and open source. For Windows.", 960, 852, F.text(30), P.ink3, t, 43.0, 99, "center");
-  caption("github.com/Ennyw/mise", 960, 908, F.disp(34), P.accent, t, 43.3, 99, "center");
+  caption("github.com/Ennyw/diskmind", 960, 908, F.disp(34), P.accent, t, 43.3, 99, "center");
 }
 
 // ---------------------------------------------------------------- one frame

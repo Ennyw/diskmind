@@ -1,13 +1,13 @@
 """Find: type what you're looking for, in your own words.
 
-Mise moves people's things, so it should be the easiest way to find them again. It searches every
+DiskMind moves people's things, so it should be the easiest way to find them again. It searches every
 place it looks after (drawers included) at once, using what it knows about each file:
-- its name now, and the name it had before Mise tidied it ("download (3).png")
+- its name now, and the name it had before DiskMind tidied it ("download (3).png")
 - what the AI saw in it ("Looks like a cat character"), and for documents, their title and opening lines
 - where it is, what kind of file it is, and roughly when it arrived ("last week", "March", "2023")
 
 Matching is words plus meaning: the small text model that reads documents (MiniLM) compares what you
-typed with what Mise knows about each file, and for pictures, CLIP compares your words with what's
+typed with what DiskMind knows about each file, and for pictures, CLIP compares your words with what's
 actually in the image, so "red car at the beach" finds the photo even if nobody ever named it. Everything runs on this computer; nothing is uploaded.
 """
 import calendar
@@ -60,7 +60,7 @@ class Index:
 
 
 def _history_names():
-    """dest path -> what it was called before Mise moved it, when, and what the AI saw"""
+    """dest path -> what it was called before DiskMind moved it, when, and what the AI saw"""
     out = {}
     for r in reversed(core.history()):          # oldest first, so the latest move wins
         if r.get("undone"):

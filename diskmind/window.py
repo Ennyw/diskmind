@@ -1,7 +1,7 @@
-"""Mise as an app: its own window, one copy at a time, and shortcuts to start it.
+"""DiskMind as an app: its own window, one copy at a time, and shortcuts to start it.
 
 The window is the browser engine already on the computer (Edge ships with Windows) opened in app mode:
-no tabs, no address bar, its own profile, nothing installed. Closing the window stops Mise.
+no tabs, no address bar, its own profile, nothing installed. Closing the window stops DiskMind.
 """
 import json
 import os
@@ -43,7 +43,7 @@ def find_engine():
 
 
 def open_window(url):
-    """open Mise in its own window; returns the process, or None if it fell back to a browser tab"""
+    """open DiskMind in its own window; returns the process, or None if it fell back to a browser tab"""
     exe = find_engine()
     if not exe:
         webbrowser.open(url)
@@ -55,8 +55,8 @@ def open_window(url):
 
 
 def watch_window(proc, on_close):
-    """stop Mise when its window closes. If the browser handed the window to a running copy and returned at once,
-    there's nothing to watch, so Mise keeps running until stopped another way."""
+    """stop DiskMind when its window closes. If the browser handed the window to a running copy and returned at once,
+    there's nothing to watch, so DiskMind keeps running until stopped another way."""
     if proc is None:
         return
 
@@ -65,18 +65,18 @@ def watch_window(proc, on_close):
         proc.wait()
         if time.time() - t0 > 5:
             on_close()
-    threading.Thread(target=wait, daemon=True, name="mise-window").start()
+    threading.Thread(target=wait, daemon=True, name="diskmind-window").start()
 
 
 def already_running():
-    """the address of a Mise that's already running for this user, if any"""
+    """the address of a DiskMind that's already running for this user, if any"""
     info = core.read_json(RUNNING) if os.path.exists(RUNNING) else None
     if not info:
         return None
     url = f"http://127.0.0.1:{info['port']}/"
     try:
         with urllib.request.urlopen(url, timeout=1.5) as r:      # local only: our own server
-            if b"mise-token" in r.read(4000):
+            if b"diskmind-token" in r.read(4000):
                 return url
     except OSError:
         pass
@@ -98,15 +98,15 @@ def mark_stopped():
 
 
 def make_shortcuts(desktop=True):
-    """Start Menu (and Desktop) shortcuts that open Mise with no console window. Windows only."""
+    """Start Menu (and Desktop) shortcuts that open DiskMind with no console window. Windows only."""
     if os.name != "nt":
-        sys.exit("Shortcuts are only made on Windows. Run: python -m mise")
+        sys.exit("Shortcuts are only made on Windows. Run: python -m diskmind")
     exe = sys.executable
-    if getattr(sys, "frozen", False):              # the installed app: Mise.exe itself
+    if getattr(sys, "frozen", False):              # the installed app: DiskMind.exe itself
         target, args, workdir = exe, "", os.path.dirname(exe)
     else:
         quiet = os.path.join(os.path.dirname(exe), "pythonw.exe")
-        target, args, workdir = (quiet if os.path.isfile(quiet) else exe), "-m mise", os.path.dirname(HERE)
+        target, args, workdir = (quiet if os.path.isfile(quiet) else exe), "-m diskmind", os.path.dirname(HERE)
     places = [os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs")]
     if desktop:
         places.append(desktop_dir())
@@ -114,11 +114,17 @@ def make_shortcuts(desktop=True):
     for place in places:
         if not place or not os.path.isdir(place):
             continue
-        lnk = os.path.join(place, "Mise.lnk")
-        ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:MISE_LNK);"
-              "$s.TargetPath=$env:MISE_TARGET;$s.Arguments=$env:MISE_ARGS;$s.WorkingDirectory=$env:MISE_DIR;"
-              "$s.IconLocation=$env:MISE_ICON;$s.Description='Mise: every file in its place';$s.Save()")
-        env = dict(os.environ, MISE_LNK=lnk, MISE_TARGET=target, MISE_ARGS=args, MISE_DIR=workdir, MISE_ICON=ICON)
+        old = os.path.join(place, "Mise.lnk")              # from before the rename
+        if os.path.isfile(old):
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+        lnk = os.path.join(place, "DiskMind.lnk")
+        ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:DISKMIND_LNK);"
+              "$s.TargetPath=$env:DISKMIND_TARGET;$s.Arguments=$env:DISKMIND_ARGS;$s.WorkingDirectory=$env:DISKMIND_DIR;"
+              "$s.IconLocation=$env:DISKMIND_ICON;$s.Description='DiskMind: every file in its place';$s.Save()")
+        env = dict(os.environ, DISKMIND_LNK=lnk, DISKMIND_TARGET=target, DISKMIND_ARGS=args, DISKMIND_DIR=workdir, DISKMIND_ICON=ICON)
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env, check=True,
                        stdout=subprocess.DEVNULL)
         made.append(lnk)

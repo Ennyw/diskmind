@@ -1,4 +1,4 @@
-"""`Mise.exe --self-test report.txt`: prove a built copy works end to end, on files made for the test.
+"""`DiskMind.exe --self-test report.txt`: prove a built copy works end to end, on files made for the test.
 
 Loads the AI, sorts a folder of made-up files with it, tidies, undoes, and checks every file is back.
 Never touches the user's folders: everything happens in a temporary folder that is deleted afterwards.
@@ -13,12 +13,12 @@ import traceback
 
 def run(report_path):
     lines, ok = [], True
-    tmp = tempfile.mkdtemp(prefix="mise-selftest-")
+    tmp = tempfile.mkdtemp(prefix="diskmind-selftest-")
     try:
         from . import __version__, ai, core
         core.HISTORY = os.path.join(tmp, "history")
         ai.MEMORY = os.path.join(tmp, "memory.json")
-        lines.append(f"Mise {__version__}, AI backend: {ai.BACKEND}, models: {ai.models_dir()}")
+        lines.append(f"DiskMind {__version__}, AI backend: {ai.BACKEND}, models: {ai.models_dir()}")
         if getattr(sys, "frozen", False) and ai.BACKEND != "onnx":
             raise RuntimeError("the app should run the AI on ONNX Runtime")
         folder = os.path.join(tmp, "Downloads")

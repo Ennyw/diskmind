@@ -1,4 +1,4 @@
-# Mise runs without these (it sorts by file type only); they add the "look inside the file" AI.
+# DiskMind runs without these (it sorts by file type only); they add the "look inside the file" AI.
 # For a GPU build of PyTorch, install torch first from https://pytorch.org/get-started/locally/
 torch>=2.2
 transformers>=4.40

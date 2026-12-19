@@ -1,4 +1,10 @@
-"""Safety tests for Mise's core. No AI models needed: run with  python -m unittest discover tests"""
+"""Safety tests for DiskMind's core. No AI models needed: run with  python -m unittest discover tests"""
+import os as _os
+import tempfile as _tempfile
+
+# Never touch the real ~/.diskmind (or move a real ~/.mise) from the tests: use a throwaway home.
+_os.environ["DISKMIND_HOME"] = _os.environ.get("DISKMIND_TEST_HOME") or _tempfile.mkdtemp(prefix="diskmind-test-")
+
 import json
 import os
 import shutil
@@ -7,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-from mise import core
+from diskmind import core
 
 
 def write(root, name, data=b"x", age_days=0):
@@ -35,7 +41,7 @@ def snapshot(root):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="mise-test-")
+        self.tmp = tempfile.mkdtemp(prefix="diskmind-test-")
         self.root = os.path.join(self.tmp, "Downloads")
         os.makedirs(self.root)
         self.hist = mock.patch.object(core, "HISTORY", os.path.join(self.tmp, "history"))
@@ -271,8 +277,8 @@ class Learning(Base):
         fake = mock.MagicMock()
         fake.load_memory.return_value = {"image": [], "doc": []}
         fake.save_memory.side_effect = lambda m: saved.update(m)
-        with mock.patch.dict("sys.modules", {"mise.ai": fake}), mock.patch("mise.ai", fake, create=True):
-            from mise import core as c
+        with mock.patch.dict("sys.modules", {"diskmind.ai": fake}), mock.patch("diskmind.ai", fake, create=True):
+            from diskmind import core as c
             n = c.learn_from(moves)
         self.assertEqual(n, 1)
         self.assertEqual([x["label"] for x in saved["image"]], ["Images/Photos"])
@@ -281,7 +287,7 @@ class Learning(Base):
 class AutoScanRules(unittest.TestCase):
     def test_half_downloaded_and_hidden_files_are_not_loose(self):
         for name in ("movie.mp4.crdownload", "setup.exe.part", "a.tmp", "~$report.docx", ".DS_Store", "desktop.ini",
-                     "Mise.lnk", "Spotify.url"):
+                     "DiskMind.lnk", "Spotify.url"):
             self.assertFalse(core.loose(name), name)
         for name in ("movie.mp4", "report.docx", "photo.jpg"):
             self.assertTrue(core.loose(name), name)
@@ -396,14 +402,14 @@ class TryingToBreakIt(Base):
 
 
 class LearningAndVision(unittest.TestCase):
-    """the parts of the AI that need no model: what Mise learns from you, and how it prepares a picture"""
+    """the parts of the AI that need no model: what DiskMind learns from you, and how it prepares a picture"""
 
     def setUp(self):
         try:
             import numpy  # noqa: F401
             from PIL import Image  # noqa: F401
-            os.environ.setdefault("MISE_BACKEND", "onnx")       # don't load PyTorch just for this
-            from mise import ai
+            os.environ.setdefault("DISKMIND_BACKEND", "onnx")       # don't load PyTorch just for this
+            from diskmind import ai
             self.ai = ai
         except ImportError:
             self.skipTest("numpy and Pillow aren't installed")
@@ -432,9 +438,9 @@ class UserFolders(unittest.TestCase):
     """Windows can keep Desktop/Documents in OneDrive while an empty C:\\Users\\you\\Desktop still exists"""
 
     def setUp(self):
-        from mise import server
+        from diskmind import server
         self.server = server
-        self.tmp = tempfile.mkdtemp(prefix="mise-test-")
+        self.tmp = tempfile.mkdtemp(prefix="diskmind-test-")
         self.empty, self.real, self.dl = (os.path.join(self.tmp, n) for n in ("Desktop", "OneDrive-Desktop", "Downloads"))
         for d in (self.empty, self.real, self.dl):
             os.makedirs(d)
@@ -476,7 +482,7 @@ class UserFolders(unittest.TestCase):
         self.assertEqual(self.server.watched(), [self.dl])
 
     def test_keep_tidy_only_touches_files_that_arrive_after_it_is_on(self):
-        from mise import server
+        from diskmind import server
         now = time.time()
         moves = [{"src": "old.png", "dest": "Images/old.png", "mtime": now - 3600, "arrived": now - 3600, "size": 1, "unsure": False},
                  {"src": "new.png", "dest": "Images/new.png", "mtime": now - 120, "arrived": now - 120, "size": 1, "unsure": False}]
@@ -498,7 +504,7 @@ class TimeLeft(unittest.TestCase):
     """the 'About 2 minutes left' estimate shown while a big folder is scanned"""
 
     def setUp(self):
-        from mise import eta
+        from diskmind import eta
         self.eta, self.now = eta, [0.0]
         self.clock = eta.Eta({"Looking at images": 0.1, eta.WAKE: 5.0}, clock=lambda: self.now[0])
 
@@ -545,7 +551,7 @@ class TimeLeft(unittest.TestCase):
                           "About 2 minutes left", "About an hour left", "About 3 hours left"])
 
     def test_planner_reports_its_work(self):
-        tmp = tempfile.mkdtemp(prefix="mise-test-")
+        tmp = tempfile.mkdtemp(prefix="diskmind-test-")
         try:
             for n, name in enumerate(("a.png", "b.jpg", "c.pdf", "d.zip")):
                 write(tmp, name, b"x" * (10 + n))
@@ -658,12 +664,12 @@ class SmarterSorting(unittest.TestCase):
         self.assertIsNone(self.hint("holiday 2019.jpg"))
 
     def test_every_drawer_has_a_word_for_names(self):
-        from mise import ai
+        from diskmind import ai
         for cat in ai.IMAGE_CATS:
             self.assertIn(cat.split("/")[1], core.CAT_WORD)
 
     def test_nearest_finds_the_twin(self):
-        from mise import ai
+        from diskmind import ai
         import numpy as np
         refs = [np.array([1.0, 0, 0]), np.array([0, 1.0, 0])]
         q = ai.normalize(np.array([0.1, 0.99, 0]))
