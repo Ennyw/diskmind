@@ -12,6 +12,7 @@ import json
 import os
 import re
 import struct
+import sys
 import time
 from collections import defaultdict
 
@@ -180,20 +181,36 @@ def base_stem(name):
 
 
 # ---------------------------------------------------------------- planning
+def expected_work(by_size, use_ai):
+    """roughly how much each step of a scan will have to do, for the time-left estimate"""
+    local = [e for g in by_size.values() for e in g]
+    work = {"Checking for duplicates": sum(len(g) for size, g in by_size.items() if len(g) > 1 and size > 0)}
+    if use_ai:
+        exts = [os.path.splitext(e.name)[1].lower() for e in local]
+        work["Looking at images"] = work["Sorting images"] = sum(EXT.get(x) == "Images" and x != ".gif" for x in exts)
+        work["Reading documents"] = sum(EXT.get(x) == "Documents" for x in exts)
+        ai = sys.modules.get(__package__ + ".ai")
+        awake = ai is not None and getattr(ai, "_models", None) is not None
+        if (work["Looking at images"] or work["Reading documents"]) and not awake:
+            work["Waking up the AI"] = 1
+    return {k: n for k, n in work.items() if n}
+
+
 def make_plan(root, progress=None, use_ai=True):
     """propose a destination for every loose file in root; changes nothing on disk"""
     root = os.path.abspath(root)
     if not os.path.isdir(root):
         raise SortError(f"{root} isn't a folder")
-    say = progress or (lambda stage, done=0, total=0: None)
+    say = progress or (lambda stage, done=0, total=0, **kw: None)
     files = sorted((e for e in os.scandir(root) if e.is_file() and loose(e.name)),
                    key=lambda e: e.name.lower())
-    say("Reading files", 0, len(files))
     by_size = defaultdict(list)
     for e in files:
         if not cloud_only(e.stat()):
             by_size[e.stat().st_size].append(e)
+    say("Reading files", 0, len(files), work=expected_work(by_size, use_ai))
     dup_of, hashed = {}, 0
+    to_hash = sum(len(g) for size, g in by_size.items() if len(g) > 1 and size > 0)
     for size, group in by_size.items():
         if len(group) > 1 and size > 0:
             seen = {}
@@ -201,7 +218,7 @@ def make_plan(root, progress=None, use_ai=True):
             for e in sorted(group, key=lambda e: (round(e.stat().st_mtime), copyish(e.name), len(e.name), e.name.lower())):
                 h = sha256(e.path)
                 hashed += 1
-                say("Checking for duplicates", hashed, len(files))
+                say("Checking for duplicates", hashed, to_hash)
                 if h in seen:
                     dup_of[e.name] = seen[h]
                 else:
@@ -261,7 +278,10 @@ def add_ai(root, moves, say):
         say("Looking at images", 0, len(imgs))
         embs = ai.image_embeddings([os.path.join(root, m["src"]) for m in imgs],
                                    progress=lambda n: say("Looking at images", n, len(imgs)))
-        for m, e, r in zip(imgs, embs, ai.classify_images(embs)):
+        say("Sorting images", 0, len(imgs))
+        for k, (m, e, r) in enumerate(zip(imgs, embs, ai.classify_images(embs))):
+            if k % 25 == 0:
+                say("Sorting images", k, len(imgs))
             if r is None:
                 continue
             cat, why = m["dest"].rsplit("/", 1)[0], m["why"]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2 (2026-12-19)
+
+- **Time left while scanning.** A big folder now shows "About 2 minutes left" under the progress bar and
+  in the corner. Mise remembers how fast your computer handled each step last time, so even the first
+  guess fits your machine, and it corrects itself as the scan goes. Short scans never flash it.
+
 ## 1.0.1 (2026-12-19)
 
 - **Finds your real Desktop and Documents.** When Windows keeps them in OneDrive, 1.0.0 could pick the

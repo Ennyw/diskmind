@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import core
 from .core import read_json
+from .eta import Eta, words
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 TOKEN = secrets.token_urlsafe(24)
@@ -182,12 +183,19 @@ def worker():
             continue
         f = folder(path)
 
-        def progress(stage, done=0, total=0):
+        clock = Eta(load_config().get("speeds"))
+
+        def progress(stage, done=0, total=0, work=None):
+            clock.update(stage, done, total, work)
             f.update(stage=stage, done=done, total=total)
-        f.update(status="scanning", stage="Starting", done=0, total=0, error=None)
+        f.update(status="scanning", stage="Starting", done=0, total=0, error=None, clock=clock)
         f["sig"] = signature(path)
         try:
             plan = core.make_plan(path, progress=progress, use_ai=True)
+            clock.update("Done")
+            cfg = load_config()
+            cfg["speeds"] = clock.learned()
+            save_config(cfg)
             with Desk.lock:
                 f.update(plan=plan, status="ready" if plan["moves"] else "clean", scanned=time.time())
             if autopilot_on(path) and plan["moves"]:
@@ -247,6 +255,10 @@ def watcher():
 def summary(f):
     out = {k: f.get(k) for k in ("path", "name", "status", "stage", "done", "total", "error", "scanned")}
     out["autopilot"] = autopilot_on(f["path"])
+    clock = f.get("clock")
+    out["left"] = None
+    if f.get("status") == "scanning" and clock and time.monotonic() - clock.began >= 2:
+        out["left"] = words(clock.left())       # only once a scan has run a moment: quick ones never flash it
     plan = f["plan"]
     if plan:
         ms = plan["moves"]

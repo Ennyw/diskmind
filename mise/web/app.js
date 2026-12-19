@@ -124,7 +124,7 @@ function renderSide() {
   const scanning = d.folders.find((f) => f.status === "scanning");
   const pilots = d.folders.filter((f) => f.autopilot).length;
   $("side-status").textContent = scanning
-    ? `${scanning.name}: ${(scanning.stage || "looking").toLowerCase()}`
+    ? `${scanning.name}: ${scanning.left ? scanning.left.toLowerCase() : (scanning.stage || "looking").toLowerCase()}`
     : d.folders.length ? `Watching ${plural(d.folders.length, "folder")}` + (pilots ? `, ${pilots} on Autopilot` : "") : "";
 }
 
@@ -152,7 +152,7 @@ async function syncMain() {
     S.moves = []; S.scanned = f.scanned;
   }
   // only rebuild when something visible changed, so clicks, focus and hover survive the polling
-  const key = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.error, f.autopilot, S.scanned, S.moves && S.moves.length,
+  const key = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.left, f.error, f.autopilot, S.scanned, S.moves && S.moves.length,
     S.desk.folders.map((x) => [x.path, x.loose])]);
   if (key !== S.drawn) renderMain();
 }
@@ -170,7 +170,7 @@ const two = (n) => String(n).padStart(2, "0");
 function renderMain() {
   const f = current();
   if (!f) return renderWelcome();
-  S.drawn = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.error, f.autopilot, S.scanned, S.moves && S.moves.length,
+  S.drawn = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.left, f.error, f.autopilot, S.scanned, S.moves && S.moves.length,
     S.desk.folders.map((x) => [x.path, x.loose])]);
   const main = $("main");
   if (!S.moves) return main.replaceChildren(scanningDesk(f));
@@ -301,7 +301,8 @@ function scanningDesk(f) {
       h("div", { class: "r-head" }, whereBtn(f)),
       h("p", { class: "bignum thin" }, f.total ? f.done : "…", h("span", { class: "unit mute" }, f.total ? `of ${f.total}` : "")),
       h("p", { class: "sub" }, err ? f.error : f.stage ? `${f.stage}.` : "Waiting for another folder to finish."),
-      err ? null : h("div", { class: "tile" }, bar)));
+      err ? null : h("div", { class: "tile" }, bar),
+      !err && f.left ? h("p", { class: "sub mute eta", "aria-live": "polite" }, `${f.left}.`) : null));
 }
 
 function cleanDesk(f) {

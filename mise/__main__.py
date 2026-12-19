@@ -37,7 +37,7 @@ def main(argv=None):
         if cmd in ("plan", "apply") and len(args) == 2:
             last = [None]
 
-            def progress(stage, done=0, total=0):
+            def progress(stage, done=0, total=0, **kw):
                 if stage != last[0]:
                     print(f"  {stage}...", file=sys.stderr)
                     last[0] = stage

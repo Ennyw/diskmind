@@ -472,5 +472,75 @@ class UserFolders(unittest.TestCase):
         self.assertEqual(self.server.known_places(), [self.dl, self.real])
 
 
+class TimeLeft(unittest.TestCase):
+    """the 'About 2 minutes left' estimate shown while a big folder is scanned"""
+
+    def setUp(self):
+        from mise import eta
+        self.eta, self.now = eta, [0.0]
+        self.clock = eta.Eta({"Looking at images": 0.1, eta.WAKE: 5.0}, clock=lambda: self.now[0])
+
+    def test_first_guess_uses_remembered_speeds(self):
+        self.clock.update("Reading files", 0, 1000, work={"Looking at images": 1000, self.eta.WAKE: 1})
+        self.assertAlmostEqual(self.clock.left(), 5.0 + 100.0)
+
+    def test_live_speed_takes_over(self):
+        self.clock.update("Reading files", work={"Looking at images": 1000})
+        self.clock.update("Looking at images", 0, 1000)
+        self.now[0] = 10.0
+        self.clock.update("Looking at images", 200, 1000)      # really 0.05 s an image, not 0.1
+        self.assertAlmostEqual(self.clock.left(), 800 * 0.05)
+
+    def test_items_done_before_a_step_starts_dont_count_as_instant(self):
+        self.clock.update("Reading files", work={"Looking at images": 1000})
+        self.clock.update("Looking at images", 100, 1000)       # the first batch finished while the AI woke up
+        self.now[0] = 10.0
+        self.clock.update("Looking at images", 300, 1000)
+        self.assertAlmostEqual(self.clock.left(), 700 * 0.05)
+
+    def test_waking_counts_down(self):
+        self.clock.update("Reading files", work={self.eta.WAKE: 1})
+        self.clock.update(self.eta.WAKE)
+        self.now[0] = 3.0
+        self.assertAlmostEqual(self.clock.left(), 2.0)
+
+    def test_unknown_step_says_nothing(self):
+        self.clock.update("Downloading the AI models (first run only, about 700 MB)")
+        self.assertIsNone(self.clock.left())
+
+    def test_learns_this_computers_speed(self):
+        self.clock.update("Reading files", work={"Looking at images": 100})
+        self.clock.update("Looking at images", 0, 100)
+        self.now[0] = 30.0
+        self.clock.update("Looking at images", 100, 100)
+        self.clock.update("Done")
+        self.assertAlmostEqual(self.clock.learned()["Looking at images"], 0.5 * 0.1 + 0.5 * 0.3)
+
+    def test_plain_words(self):
+        w = self.eta.words
+        self.assertEqual([w(None), w(2), w(23), w(70), w(130), w(4000), w(11000)],
+                         [None, "Almost done", "About 25 seconds left", "About a minute left",
+                          "About 2 minutes left", "About an hour left", "About 3 hours left"])
+
+    def test_planner_reports_its_work(self):
+        tmp = tempfile.mkdtemp(prefix="mise-test-")
+        try:
+            for n, name in enumerate(("a.png", "b.jpg", "c.pdf", "d.zip")):
+                write(tmp, name, b"x" * (10 + n))
+            write(tmp, "e.png", b"same")
+            write(tmp, "f.png", b"same")
+            seen = []
+            core.make_plan(tmp, progress=lambda st, d=0, t=0, **kw: seen.append(kw.get("work")), use_ai=False)
+            self.assertEqual(next(x for x in seen if x), {"Checking for duplicates": 2})
+            by_size = {}
+            for e in os.scandir(tmp):
+                by_size.setdefault(e.stat().st_size, []).append(e)
+            self.assertEqual(core.expected_work(by_size, True),
+                             {"Checking for duplicates": 2, "Looking at images": 4, "Sorting images": 4,
+                              "Reading documents": 1, "Waking up the AI": 1})
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -164,6 +164,7 @@ button.tile:hover { background: var(--tile-hi); }
 .big-row .btn { margin-bottom: 18px; }
 .sub { margin: -6px 0 0; color: var(--ink-2); font-size: 15px; }
 .sub .call { color: var(--orange-ink); font-weight: 600; }
+.sub.eta { margin-top: 14px; font-variant-numeric: tabular-nums; }
 
 .flow { padding: 18px 22px 16px; }
 .flow svg { display: block; width: 100%; overflow: visible; }
