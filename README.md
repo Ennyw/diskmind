@@ -33,7 +33,7 @@ Your Downloads folder is a pile because sorting it is boring, and file-type rule
 | | |
 |---|---|
 | **On-device AI** | Two proven open models run on your processor through ONNX Runtime. No account, no API key, no cloud, no graphics card needed. The installer brings everything, so it works offline from the first minute. |
-| **Understands content** | Images are sorted into screenshots, photos, memes, logos, artwork, thumbnails, product shots and photos of documents. Documents into invoices, CVs, tickets, bank letters, coursework, scripts and more. |
+| **Understands content** | Images are sorted into screenshots, photos, memes, characters and avatars, logos, artwork, thumbnails, product shots, backgrounds and photos of documents. Documents into invoices, CVs, tickets, bank letters, coursework, scripts and more. |
 | **Learns from you** | Move a file to a different drawer and Mise remembers. After a few examples, a classifier trained on your choices sorts the next ones your way. It trains on your PC in a fraction of a second. |
 | **Names things properly** | `download (2).png` becomes `2026-12-14 website screenshot.png`. `document (3).pdf` becomes `2026-12-05 Train ticket.pdf`. Good names are left alone. |
 | **Autopilot** | Turn it on for a folder and new files Mise is sure about put themselves away. Files it isn't sure about wait for you, with its three best guesses as one-click answers. |
@@ -59,7 +59,8 @@ flowchart LR
 
 1. **Zero-shot image understanding.** [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) turns a picture into an embedding: a list of numbers that captures what it shows. Mise compares that with embeddings of short descriptions such as *"a screenshot of a website"* or *"a meme with text on top of a picture"*, and the closest description wins. No training on your files is needed for this. The same trick finds a one-word subject (*sunset*, *invoice*, *dog*) for naming.
 2. **Semantic document understanding.** Text from the first pages of a PDF, Word file or note is embedded with [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) and matched against descriptions of each kind of document. The title for the new name comes from the document itself.
-3. **Few-shot learning from your corrections.** Every file you move to a different drawer is saved as an example: its embedding and where you put it, in `~/.mise/memory.json`. Once two drawers have three examples each, a small logistic-regression classifier is trained on them. When it's at least 60% sure, it overrules the general model.
+3. **Look-alikes go together.** If Mise is unsure about an image that is nearly identical to one it is sure about (a crop, another size, a re-save), the two embeddings are compared and the unsure one follows its twin.
+4. **Few-shot learning from your corrections.** Every file you move to a different drawer is saved as an example: its embedding and where you put it, in `~/.mise/memory.json`. Once two drawers have three examples each, a small logistic-regression classifier is trained on them. When it's at least 60% sure, it overrules the general model.
 4. **Knowing when it doesn't know.** If no answer clearly wins, the file goes under *Needs you* instead of being guessed.
 
 ### The models

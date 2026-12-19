@@ -51,15 +51,20 @@ SCREEN_SIZES = {(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 72
                 (1284, 2778), (1179, 2556), (750, 1334), (828, 1792)}
 GENERIC = re.compile(r"^(download|untitled|image|img|unnamed|file|document|new|copy|copi)([ _-]?\(?\d*\)?)*$", re.I)
 NAME_HINTS = [
+    (r"screen[\s_-]?shot|capture|snip", "Images/Screenshots"),
+    (r"\bpfp\b|avatar|profile[\s_-]?pic|_(400x400|200x200|128x128)\b", "Images/Characters & avatars"),   # X/Twitter avatar sizes
+    (r"wallpaper|background|texture|\bpattern\b", "Images/Backgrounds & textures"),
     (r"logo|icon|emblem|favicon", "Images/Logos & icons"),
     (r"banner|header|thumbnail|thumb|cover|hero", "Images/Thumbnails & banners"),
     (r"meme", "Images/Memes"),
-    (r"screenshot|screen shot|capture|snip", "Images/Screenshots"),
     (r"receipt|invoice|ticket|scan", "Images/Documents & receipts"),
-    (r"design|artwork|art\b|poster|flyer|portfolio|mockup|render|concept", "Images/Artwork"),
+    (r"dall[\W_]?e\b|midjourney|leonardo|stable[\s_-]?diffusion|design|artwork|art\b|poster|flyer|portfolio|mock|render|concept",
+     "Images/Artwork"),
 ]
 CAT_WORD = {"Memes": "meme", "Artwork": "artwork", "Logos & icons": "logo", "Photos": "photo", "Screenshots": "screenshot",
-            "Documents & receipts": "document photo", "Thumbnails & banners": "thumbnail", "Products": "product"}
+            "Documents & receipts": "document photo", "Thumbnails & banners": "thumbnail", "Products": "product",
+            "Characters & avatars": "character", "Backgrounds & textures": "background"}
+LOOKALIKE = 0.92        # cosine between two images' CLIP embeddings above which they're near-identical
 RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
 
@@ -104,7 +109,7 @@ def jpeg_has_camera_exif(path):
 
 def image_kind(path, ext):
     try:
-        if re.match(r"^(screenshot|screen shot|capture|snip)", os.path.basename(path), re.I):
+        if re.match(r"^(screen[\s_-]?shot|capture|snip)", os.path.basename(path), re.I):
             return "Screenshots"
         if ext == ".heic" or (ext in (".jpg", ".jpeg") and jpeg_has_camera_exif(path)):
             return "Photos"
@@ -379,6 +384,17 @@ def add_ai(root, moves, say):
             retarget(root, moves, m, cat, ai.safe_name(f"{r['subject']} {w}".strip() if r["subject"] not in w else w))
             m["why"], m["kind"], m["emb"] = why, "image", [round(float(x), 5) for x in e]
             m["alts"] = [c for c in r.get("alts", []) if c != m["dest"].rsplit("/", 1)[0]][:3]
+        # an unsure image that is near-identical to one Mise is sure about (another size, a crop, a re-save) goes with it
+        sure = [(m, e) for m, e in zip(imgs, embs) if e is not None and m.get("kind") == "image" and not m["unsure"]]
+        unsure = [(m, e) for m, e in zip(imgs, embs) if e is not None and m["unsure"]]
+        if sure and unsure:
+            for (m, _), (j, sim) in zip(unsure, ai.nearest([e for _, e in unsure], [e for _, e in sure])):
+                if sim >= LOOKALIKE:
+                    twin = sure[j][0]
+                    cat = twin["dest"].rsplit("/", 1)[0]
+                    if cat.startswith("Images/"):
+                        retarget(root, moves, m, cat, None)
+                        m["why"], m["unsure"] = f"Looks just like {twin['src']}", False
     if docs:
         say("Reading documents", 0, len(docs))
         infos, embs = ai.doc_infos([os.path.join(root, m["src"]) for m in docs],

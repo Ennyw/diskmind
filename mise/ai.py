@@ -42,15 +42,25 @@ CLIP_ID, TEXT_ID = "openai/clip-vit-base-patch32", "sentence-transformers/all-Mi
 
 # ---------------------------------------------------------------- what Mise asks the models
 IMAGE_CATS = {
-    "Images/Memes": ["a meme with text on top of a picture", "a funny internet meme", "a reaction image"],
-    "Images/Artwork": ["digital art", "a drawing or illustration", "a graphic design poster", "an anime illustration"],
-    "Images/Logos & icons": ["a logo", "an app icon", "a simple emblem on a plain background"],
-    "Images/Photos": ["a photo taken with a phone camera", "a photograph of people", "a photograph of a place"],
+    "Images/Memes": ["a meme with text on top of a picture", "a funny internet meme", "a reaction image",
+                     "a two-panel meme with captions", "a photo of a famous person with a funny caption"],
+    "Images/Artwork": ["digital art", "a drawing or illustration", "a graphic design poster", "an anime illustration",
+                       "an AI generated digital painting", "a fantasy scene painting"],
+    "Images/Characters & avatars": ["a cartoon character portrait", "a profile picture avatar", "an NFT profile picture",
+                                    "a pixel art character", "a 3d render of a cartoon character"],
+    "Images/Logos & icons": ["a logo", "an app icon", "a simple emblem on a plain background", "a company wordmark",
+                             "a circular logo badge", "a stylised text logo on a black background"],
+    "Images/Photos": ["a photo taken with a phone camera", "a photograph of people", "a photograph of a place",
+                      "a photograph of objects on a table", "a photograph of a room"],
     "Images/Screenshots": ["a screenshot of a computer screen", "a screenshot of a phone app", "a screenshot of a video game",
-                           "a screenshot of a website"],
+                           "a screenshot of a website", "a screenshot of a tweet or social media post", "a screenshot of a chat"],
     "Images/Documents & receipts": ["a photo of a document", "a receipt", "a scanned page of text", "a ticket or booking confirmation"],
-    "Images/Thumbnails & banners": ["a youtube thumbnail", "a social media banner", "an advert with big text"],
-    "Images/Products": ["a product photo on a white background", "an item for sale"],
+    "Images/Thumbnails & banners": ["a youtube thumbnail", "a social media banner", "an advert with big text",
+                                    "a promotional graphic announcing an event", "a poster with a big title"],
+    "Images/Products": ["a product photo on a white background", "an item for sale", "a product mockup"],
+    "Images/Backgrounds & textures": ["a seamless pattern", "a background texture", "a plain gradient background",
+                                      "a desktop wallpaper", "a sky full of clouds", "a repeating pattern of leaves or objects",
+                                      "an old paper texture", "a marble texture"],
 }
 SUBJECTS = ("cat dog bird horse car motorbike football basketball game controller character anime cartoon logo text "
             "chart map phone laptop website chat messages shoes clothes jacket food pizza burger drink sky sunset beach "
@@ -267,6 +277,12 @@ def image_embeddings(paths, batch=16, progress=None):
         if progress:
             progress(min(i + batch, len(paths)))
     return out
+
+
+def nearest(queries, refs):
+    """for each query embedding, (index of the most similar ref, cosine similarity)"""
+    sims = np.stack(queries) @ np.stack(refs).T
+    return [(int(row.argmax()), float(row.max())) for row in sims]
 
 
 def classify_images(embs):

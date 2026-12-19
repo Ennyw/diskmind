@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 (2026-12-19)
+
+**Fewer files it isn't sure about.** On a real 304-file test set the pile that needs you went from 33
+files to 14, and the files it is sure about are more often right.
+
+- **Two new drawers:** *Characters & avatars* (profile pictures, cartoon and pixel-art characters, NFT art)
+  and *Backgrounds & textures* (patterns, wallpapers, paper and marble, skies). Most of the unsure images
+  were one of these, with no drawer to go to.
+- **Clearer descriptions** for the image model: famous-face memes, tweet and chat screenshots, everyday
+  photos, AI art, posters, circular and text logos.
+- **Better name clues:** `Screen_Shot_…`, `pfp`, `avatar`, X profile-picture sizes, `wallpaper`,
+  `texture`, `DALL·E`, `Midjourney`.
+- **Look-alikes go together:** an unsure image that is nearly identical to one Mise is sure about follows it.
+
 ## 1.0.4 (2026-12-19)
 
 Found by having Mise plan every folder on a whole PC (2.5 million files in 287,000 folders) without

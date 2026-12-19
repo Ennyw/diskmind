@@ -617,5 +617,38 @@ class StaysOutOfTheWay(Base):
         self.assertEqual(len(set(dests)), len(dests))
 
 
+class SmarterSorting(unittest.TestCase):
+    def hint(self, name):
+        import re
+        return next((c for rx, c in core.NAME_HINTS if re.search(rx, name, re.I)), None)
+
+    def test_name_clues(self):
+        self.assertEqual(self.hint("Screen_Shot_2022-07-11_at_2.47.30_PM.png"), "Images/Screenshots")
+        self.assertEqual(self.hint("OLDMONEY PFP.png"), "Images/Characters & avatars")
+        self.assertEqual(self.hint("hLImoxES_400x400.jpg"), "Images/Characters & avatars")
+        self.assertEqual(self.hint("blue wallpaper 4k.jpg"), "Images/Backgrounds & textures")
+        self.assertEqual(self.hint("DALL·E 2023-11-16 19.08.58 - a cartoon.png"), "Images/Artwork")
+        self.assertEqual(self.hint("RFLXT Mock 2.png"), "Images/Artwork")
+
+    def test_no_clue_from_ordinary_names(self):
+        for name in ("banner_728x090.png", "holiday 2019.jpg", "IMG_1234.jpg", "partner.png"):
+            self.assertNotEqual(self.hint(name), "Images/Characters & avatars", name)
+        self.assertIsNone(self.hint("holiday 2019.jpg"))
+
+    def test_every_drawer_has_a_word_for_names(self):
+        from mise import ai
+        for cat in ai.IMAGE_CATS:
+            self.assertIn(cat.split("/")[1], core.CAT_WORD)
+
+    def test_nearest_finds_the_twin(self):
+        from mise import ai
+        import numpy as np
+        refs = [np.array([1.0, 0, 0]), np.array([0, 1.0, 0])]
+        q = ai.normalize(np.array([0.1, 0.99, 0]))
+        (j, sim), = ai.nearest([q], refs)
+        self.assertEqual(j, 1)
+        self.assertGreater(sim, core.LOOKALIKE)
+
+
 if __name__ == "__main__":
     unittest.main()
