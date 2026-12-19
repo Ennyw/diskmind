@@ -674,4 +674,61 @@ document.addEventListener("keydown", (e) => {
 });
 window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
+// ---------------------------------------------------------------- the opening
+// A messy pile of files tumbles in, then sweeps into one folder: the whole app in two seconds.
+// Once per launch (not on refresh), skipped by a click or a key, and never with reduced motion.
+function playIntro() {
+  const intro = $("intro");
+  if (REDUCED || sessionStorage.getItem("mise-intro") || !intro.animate) return Promise.resolve();
+  sessionStorage.setItem("mise-intro", "1");
+  intro.hidden = false;
+  const stage = $("intro-stage"), folder = $("intro-folder"), word = $("intro-word");
+  const kinds = ["PDF", "PNG", "JPG", "MP4", "ZIP", "DOCX", "PSD", "XLSX", "MP3", "GIF", "TXT", "HEIC"];
+  const W = innerWidth, H = innerHeight, rnd = (a, b) => a + Math.random() * (b - a);
+  const cards = Array.from({ length: 26 }, (_, i) => {
+    const c = h("div", { class: "intro-card" + (i % 9 === 0 ? " o" : i % 11 === 3 ? " y" : i % 4 === 1 ? " d" : "") }, kinds[i % kinds.length]);
+    stage.append(c);
+    return c;
+  });
+  const anims = [];
+  cards.forEach((c, i) => {
+    const x = rnd(-W * .42, W * .42), y = rnd(-H * .36, H * .3), r = rnd(-38, 38), from = rnd(-H * .9, -H * .6);
+    const land = 60 + i * 22, go = 1050 + i * 26;
+    anims.push(c.animate([
+      { transform: `translate(${x * .6}px, ${from}px) rotate(${r * 2}deg) scale(.9)`, opacity: 0, offset: 0 },
+      { transform: `translate(${x}px, ${y}px) rotate(${r}deg) scale(1)`, opacity: 1, offset: land / 2200, easing: "cubic-bezier(.2,.9,.3,1.2)" },
+      { transform: `translate(${x}px, ${y}px) rotate(${r}deg) scale(1)`, opacity: 1, offset: go / 2200, easing: "cubic-bezier(.6,0,.4,1)" },
+      { transform: `translate(0px, -6px) rotate(0deg) scale(.32)`, opacity: 0, offset: Math.min(1, (go + 380) / 2200) },
+      { transform: `translate(0px, -6px) rotate(0deg) scale(.32)`, opacity: 0, offset: 1 },
+    ], { duration: 2200, fill: "forwards", delay: 0 }));
+  });
+  anims.push(folder.animate([
+    { opacity: 0, transform: "scale(.6) translateY(20px)" },
+    { opacity: 1, transform: "scale(1.06) translateY(0)", offset: .55 },
+    { opacity: 1, transform: "scale(1)" },
+  ], { duration: 700, delay: 850, fill: "forwards", easing: "cubic-bezier(.2,.8,.2,1)" }));
+  anims.push(folder.querySelector(".intro-flap").animate([
+    { transform: "scaleY(.55) skewX(-8deg)" }, { transform: "scaleY(.55) skewX(-8deg)", offset: .8 }, { transform: "none" },
+  ], { duration: 2100, fill: "forwards", easing: "cubic-bezier(.3,1.5,.5,1)" }));
+  anims.push(word.animate([
+    { opacity: 0, transform: "translate(-50%, 14px)" }, { opacity: 1, transform: "translate(-50%, 0)" },
+  ], { duration: 600, delay: 1900, fill: "forwards", easing: "cubic-bezier(.2,.8,.2,1)" }));
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      removeEventListener("keydown", finish);
+      intro.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: "ease-in", fill: "forwards" })
+        .finished.then(() => { intro.remove(); resolve(); });
+      $("main").classList.add("enter");
+      document.querySelector(".top")?.classList.add("enter");
+    };
+    intro.addEventListener("click", finish);
+    addEventListener("keydown", finish);
+    setTimeout(finish, 3000);
+  });
+}
+
+playIntro();
 refresh();

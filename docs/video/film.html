@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mise launch film</title>
+<!--
+  The Mise launch film, drawn on a canvas with a score synthesised by Web Audio.
+  Open with ?t=12.5 to see a still frame. `python docs/video/record.py` records it to docs/Mise-launch.mp4.
+  Every file name in it is made up.
+-->
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 56.25vw; max-height: 100vh; max-width: 177.78vh; margin: auto; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+"use strict";
+const W = 1920, H = 1080, END = 47.5;
+const cv = document.getElementById("c");
+let g = cv.getContext("2d");
+const q = new URLSearchParams(location.search);
+
+// ---------------------------------------------------------------- palette and type
+const C = {
+  bg: "#0f0e0d", ink: "#f4f1ec", ink2: "#bdb5ab", ink3: "#7c766e",
+  orange: "#f0884f", yellow: "#ecee5c", dark: "#2a2622", card: "#f4f1ec", green: "#8fd694",
+};
+const F = {
+  thin: (s) => `${s}px "Bahnschrift Light", "Bahnschrift", "Segoe UI Light", sans-serif`,
+  disp: (s) => `${s}px "Bahnschrift", "Segoe UI", sans-serif`,
+  semi: (s) => `${s}px "Bahnschrift SemiBold", "Bahnschrift", "Segoe UI Semibold", sans-serif`,
+  text: (s) => `${s}px "Segoe UI", sans-serif`,
+};
+
+// ---------------------------------------------------------------- maths
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+const E = {
+  out: (k) => 1 - Math.pow(1 - k, 3),
+  out5: (k) => 1 - Math.pow(1 - k, 5),
+  in: (k) => k * k * k,
+  io: (k) => (k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2),
+  back: (k) => { const c = 1.9; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); },
+};
+function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const R = rng(20261219);
+const pick = (a) => a[Math.floor(R() * a.length)];
+
+// ---------------------------------------------------------------- the files
+const DRAWERS = [
+  { name: "Images", n: 96, ext: ["PNG", "JPG", "JPG", "WEBP", "HEIC", "GIF"], kind: "img",
+    tags: ["Screenshot", "Holiday photo", "Logo", "Meme", "YouTube thumbnail"] },
+  { name: "Design projects", n: 52, ext: ["PSD", "PSD", "AEP", "PRPROJ", "AI"], kind: "design", tags: ["Design project"] },
+  { name: "Documents", n: 41, ext: ["PDF", "PDF", "DOCX", "XLSX", "TXT", "PPTX"], kind: "doc",
+    tags: ["Invoice", "Train ticket", "CV", "Receipt"] },
+  { name: "Duplicates", n: 18, ext: ["JPG", "PDF", "PNG"], kind: "dup", tags: ["Exact copy"] },
+  { name: "Videos", n: 14, ext: ["MP4", "MOV"], kind: "video", tags: ["Screen recording"] },
+  { name: "Archives", n: 12, ext: ["ZIP", "ZIP", "7Z"], kind: "zip", tags: ["Archive"] },
+  { name: "Music", n: 9, ext: ["MP3", "WAV"], kind: "music", tags: ["Song"] },
+];
+const CW = 118, CH = 86;
+const files = [];
+DRAWERS.forEach((d, di) => { for (let i = 0; i < d.n; i++) files.push({ d: di, kind: d.kind, ext: pick(d.ext) }); });
+files.push({ d: -1, kind: "lnk", ext: "LNK" }, { d: -1, kind: "lnk", ext: "LNK" });      // shortcuts stay put
+for (let i = files.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [files[i], files[j]] = [files[j], files[i]]; }
+// the first file to fall lands in the middle, on its own
+const hero = files.findIndex((f) => f.kind === "doc");
+[files[0], files[hero]] = [files[hero], files[0]];
+files.forEach((f, i) => {
+  const a = R() * Math.PI * 2, r = Math.pow(R(), .7);
+  f.x = i === 0 ? 700 : 650 + Math.cos(a) * r * 520 + (R() - .5) * 80;
+  f.y = i === 0 ? 610 : 625 + Math.sin(a) * r * 290 + (R() - .5) * 50;
+  f.rot = i === 0 ? -.06 : (R() - .5) * 1.1;
+  f.drop = i === 0 ? 1.0 : 3.7 + 4.5 * Math.sqrt((i - 1) / (files.length - 2));
+  f.hue = R();
+  f.lift = R();
+});
+// the sweep: drawers fill in an interleaved order
+const leaving = files.filter((f) => f.d >= 0).sort(() => R() - .5);
+leaving.forEach((f, k) => { f.go = 20.35 + 5.4 * Math.pow(k / (leaving.length - 1), .9); });
+// cards that get a label when the scan passes them
+const heroes = [];
+const wanted = { img: 6, doc: 4, dup: 2, design: 1, video: 1 };
+for (const f of files.slice().sort((a, b) => a.x - b.x)) {
+  if (wanted[f.kind] > 0 && f.y > 240 && f.y < 900 && f.x > 180 && f.x < 1180 &&
+      heroes.every((h) => Math.hypot(h.x - f.x, h.y - f.y) > 190)) {
+    wanted[f.kind]--; f.tag = pick(DRAWERS[f.d].tags); heroes.push(f);
+  }
+}
+const DX = 1450, DY0 = 330, DGAP = 82;
+const drawerY = (i) => DY0 + i * DGAP;
+
+// ---------------------------------------------------------------- drawing helpers
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+function text(s, x, y, font, color, align = "left", alpha = 1, spacing = 0, shadow = true) {
+  if (alpha <= 0) return;
+  g.save(); g.globalAlpha *= alpha; g.font = font; g.fillStyle = color; g.textAlign = align; g.textBaseline = "alphabetic";
+  if (shadow) { g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 28; }
+  g.letterSpacing = spacing + "px"; g.fillText(s, x, y); g.restore();
+}
+// a caption that rises into place and fades out again
+function caption(s, x, y, font, color, t, a, b, align = "left", rise = 26) {
+  const k = E.out(seg(t, a, a + .7)), out = 1 - seg(t, b - .45, b);
+  text(s, x, y + (1 - k) * rise, font, color, align, k * out);
+}
+const FOLDER_BACK = new Path2D("M3 8.5A2.5 2.5 0 0 1 5.5 6h6.4c.7 0 1.3.3 1.8.8L15.5 9H26.5A2.5 2.5 0 0 1 29 11.5V24a2.5 2.5 0 0 1-2.5 2.5h-21A2.5 2.5 0 0 1 3 24z");
+const FOLDER_FRONT = new Path2D("M3 13.5A2.5 2.5 0 0 1 5.5 11h21a2.5 2.5 0 0 1 2.5 2.5V24a2.5 2.5 0 0 1-2.5 2.5h-21A2.5 2.5 0 0 1 3 24z");
+function folder(x, y, size, open = 0, alpha = 1) {
+  g.save(); g.globalAlpha *= alpha; g.translate(x - size / 2, y - size / 2); g.scale(size / 32, size / 32);
+  g.fillStyle = "#c9a24e"; g.fill(FOLDER_BACK);
+  g.translate(0, 26.5); g.transform(1, 0, -open * .25, 1 - open * .4, 0, 0); g.translate(0, -26.5);
+  g.fillStyle = "#e8c063"; g.fill(FOLDER_FRONT); g.restore();
+}
+
+// each card is drawn once, shadow and all, then stamped: 244 blurred shadows a frame is too slow to record smoothly
+const SPR = 1.6, PAD = 40;
+function sprite(f) {
+  if (f.sprite) return f.sprite;
+  const c = document.createElement("canvas");
+  c.width = (CW + PAD * 2) * SPR; c.height = (CH + PAD * 2) * SPR;
+  const main = g; g = c.getContext("2d");
+  g.scale(SPR, SPR); g.translate(CW / 2 + PAD, CH / 2 + PAD);
+  cardBody(f);
+  g = main;
+  return (f.sprite = c);
+}
+function card(f, x, y, rot, s = 1, alpha = 1, lit = 1) {
+  if (alpha <= 0.01) return;
+  g.save(); g.translate(x, y); g.rotate(rot); g.scale(s, s); g.globalAlpha *= alpha;
+  g.drawImage(sprite(f), -CW / 2 - PAD, -CH / 2 - PAD, CW + PAD * 2, CH + PAD * 2);
+  if (lit < 1) { rr(-CW / 2, -CH / 2, CW, CH, 13); g.fillStyle = `rgba(15,14,13,${(1 - lit) * .72})`; g.fill(); }
+  g.restore();
+}
+function cardBody(f) {
+  g.shadowColor = "rgba(0,0,0,.55)"; g.shadowBlur = 22; g.shadowOffsetY = 10;
+  const bg = { img: C.card, dup: C.card, doc: "#fbfaf7", design: C.orange, video: C.dark, zip: "#3a342e", music: C.yellow, lnk: "#5a7fa8" }[f.kind];
+  rr(-CW / 2, -CH / 2, CW, CH, 13); g.fillStyle = bg; g.fill();
+  g.shadowColor = "transparent";
+  const ink = (f.kind === "video" || f.kind === "zip" || f.kind === "lnk") ? "rgba(244,241,236,.55)" : "rgba(26,22,19,.5)";
+  if (f.kind === "img" || f.kind === "dup") {                 // a little picture
+    g.save(); rr(-CW / 2 + 8, -CH / 2 + 8, CW - 16, CH - 34, 7); g.clip();
+    const hues = [["#f6b88c", "#e9805a"], ["#9ec5e8", "#5b8cc0"], ["#c8d8a4", "#7fa35a"], ["#e3c4f0", "#a47cc6"], ["#f3dd8a", "#d9a640"]];
+    const [a, b] = hues[Math.floor(f.hue * hues.length)];
+    const gr = g.createLinearGradient(0, -CH / 2, 0, CH / 2 - 26); gr.addColorStop(0, a); gr.addColorStop(1, b);
+    g.fillStyle = gr; g.fillRect(-CW / 2, -CH / 2, CW, CH);
+    g.fillStyle = "rgba(255,255,255,.75)"; g.beginPath(); g.arc(18, -CH / 2 + 22, 7, 0, 7); g.fill();
+    g.fillStyle = "rgba(0,0,0,.22)"; g.beginPath(); g.moveTo(-CW / 2, CH / 2 - 26); g.lineTo(-18, -4); g.lineTo(8, CH / 2 - 26); g.fill();
+    g.restore();
+  } else if (f.kind === "doc") {
+    g.fillStyle = "rgba(26,22,19,.14)";
+    for (let i = 0; i < 4; i++) { rr(-CW / 2 + 12, -CH / 2 + 12 + i * 10, (i === 0 ? 50 : 88 - i * 9), 5, 3); g.fill(); }
+  } else if (f.kind === "video") {
+    g.fillStyle = "rgba(244,241,236,.8)"; g.beginPath(); g.moveTo(-8, -20); g.lineTo(12, -9); g.lineTo(-8, 2); g.fill();
+  } else if (f.kind === "music") {
+    g.fillStyle = "rgba(26,22,19,.35)";
+    for (let i = 0; i < 9; i++) { const hh = 6 + Math.abs(Math.sin(i * 1.7 + f.hue * 9)) * 22; rr(-CW / 2 + 14 + i * 10, -8 - hh / 2, 5, hh, 2); g.fill(); }
+  } else if (f.kind === "zip") {
+    g.fillStyle = "rgba(244,241,236,.25)";
+    for (let i = 0; i < 4; i++) { g.fillRect(-4 + (i % 2) * 5, -CH / 2 + 8 + i * 7, 5, 5); }
+  } else if (f.kind === "design") {
+    g.strokeStyle = "rgba(26,22,19,.35)"; g.lineWidth = 3; g.beginPath(); g.arc(-14, -12, 12, 0, 7); g.stroke();
+    g.strokeRect(2, -24, 22, 22);
+  } else if (f.kind === "lnk") {
+    g.strokeStyle = "rgba(244,241,236,.8)"; g.lineWidth = 4; g.beginPath(); g.moveTo(-10, 0); g.lineTo(8, -18); g.moveTo(-4, -18); g.lineTo(8, -18); g.lineTo(8, -6); g.stroke();
+  }
+  g.shadowColor = "transparent";
+  text(f.ext, -CW / 2 + 12, CH / 2 - 11, F.semi(14), ink, "left", 1, 1, false);
+  if (f.kind === "dup") { rr(CW / 2 - 34, CH / 2 - 26, 24, 17, 8); g.fillStyle = C.orange; g.fill(); text("2", CW / 2 - 22, CH / 2 - 13, F.semi(13), "#1a1613", "center", 1, 0, false); }
+}
+
+function background(t, warm = 1) {
+  g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+  const gx = 960 + Math.sin(t * .23) * 160, gy = 380 + Math.cos(t * .17) * 80;
+  let gr = g.createRadialGradient(gx, gy, 0, gx, gy, 1100);
+  gr.addColorStop(0, `rgba(240,136,79,${.16 * warm})`); gr.addColorStop(1, "rgba(240,136,79,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  gr = g.createRadialGradient(1700, 1000, 0, 1700, 1000, 800);
+  gr.addColorStop(0, `rgba(236,238,92,${.05 * warm})`); gr.addColorStop(1, "rgba(236,238,92,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+}
+function vignette() {
+  const gr = g.createRadialGradient(W / 2, H / 2, H * .45, W / 2, H / 2, H * 1.05);
+  gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.55)");
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+}
+
+// ---------------------------------------------------------------- scenes
+function pileScene(t) {
+  // falling, piling, being read, being swept
+  const dim = t < 8.3 ? 1 : t < 11.1 ? 1 - .55 * E.io(seg(t, 8.3, 9.2)) : 1;
+  const scanX = lerp(80, 1300, E.io(seg(t, 13.6, 18.6)));
+  const arrived = new Array(DRAWERS.length).fill(0);
+  const flying = [];
+  for (const f of files) {
+    if (t < f.drop) continue;
+    const k = seg(t, f.drop, f.drop + .55);
+    let x = f.x, y = lerp(-140, f.y, E.out5(k)), rot = lerp(f.rot * 3, f.rot, E.out(k)), s = 1, a = 1, lit = dim;
+    if (t > 12.9 && t < 20.3) {                              // the scan
+      const passed = scanX > f.x;
+      lit = t < 13.6 ? lerp(dim, .45, seg(t, 12.9, 13.6)) : passed ? 1 : .45;
+      if (t > 18.6) lit = 1;
+    }
+    if (f.go && t > f.go) {                                   // swept into its drawer
+      const m = seg(t, f.go, f.go + .95);
+      if (m >= 1) { arrived[f.d]++; continue; }
+      const e = E.io(m), tx = DX + 30, ty = drawerY(f.d);
+      const cx = lerp(f.x, tx, .6), cy = (f.y + ty) / 2 - 60 - f.lift * 90;
+      x = (1 - e) * (1 - e) * f.x + 2 * (1 - e) * e * cx + e * e * tx;
+      y = (1 - e) * (1 - e) * f.y + 2 * (1 - e) * e * cy + e * e * ty;
+      rot = f.rot * (1 - e); s = lerp(1, .28, E.in(m)); a = 1 - seg(m, .85, 1);
+      flying.push({ f, x, y, rot, s, a });
+      continue;
+    }
+    if (f.d < 0 && t > 26.5) lit = 1;
+    card(f, x, y, rot, s, a, lit);
+  }
+  for (const p of flying) card(p.f, p.x, p.y, p.rot, p.s, p.a, 1);
+  return { scanX, arrived };
+}
+
+function tags(t, scanX) {
+  for (const f of heroes) {
+    if (t < 13.6 || scanX < f.x) continue;
+    const since = t - (13.6 + 5 * ((f.x - 80) / 1220));
+    const k = E.back(clamp(since / .45)), out = 1 - seg(t, 19.9, 20.4);
+    if (out <= 0) continue;
+    g.save(); g.globalAlpha = clamp(since / .2) * out; g.translate(f.x, f.y - 66); g.scale(k, k);
+    g.font = F.disp(21); const w = g.measureText(f.tag).width + 44;
+    g.shadowColor = "rgba(0,0,0,.5)"; g.shadowBlur = 18; g.shadowOffsetY = 6;
+    rr(-w / 2, -21, w, 42, 21); g.fillStyle = "#1c1916"; g.fill(); g.shadowColor = "transparent";
+    g.strokeStyle = "rgba(255,255,255,.12)"; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = f.kind === "dup" ? C.orange : f.kind === "doc" ? C.yellow : C.green;
+    g.beginPath(); g.arc(-w / 2 + 20, 0, 5, 0, 7); g.fill();
+    text(f.tag, -w / 2 + 34, 7, F.disp(21), C.ink);
+    g.restore();
+  }
+  if (t > 13.4 && t < 19.2) {                                // the scan line
+    const a = seg(t, 13.4, 13.8) * (1 - seg(t, 18.5, 19.2));
+    const gr = g.createLinearGradient(scanX - 160, 0, scanX + 4, 0);
+    gr.addColorStop(0, "rgba(240,136,79,0)"); gr.addColorStop(1, `rgba(240,136,79,${.22 * a})`);
+    g.fillStyle = gr; g.fillRect(scanX - 160, 0, 164, H);
+    g.fillStyle = `rgba(255,214,170,${.9 * a})`; g.fillRect(scanX, 0, 2.5, H);
+  }
+}
+
+function drawers(t, arrived) {
+  const show = E.out(seg(t, 19.6, 20.5)), hide = 1 - E.io(seg(t, 26.9, 27.5));
+  if (show * hide <= 0) return;
+  g.save(); g.globalAlpha = show * hide; g.translate((1 - show) * 60 - (1 - hide) * 80, 0);
+  const total = arrived.reduce((a, b) => a + b, 0);
+  const left = 244 - total;
+  text(String(left), DX - 10, 245, F.thin(150), C.ink, "left", 1, -4);
+  g.font = F.thin(150); g.letterSpacing = "-4px";
+  const nw = g.measureText(String(left)).width;
+  text(left === 1 ? "loose file" : "loose files", DX + nw + 6, 245, F.disp(34), C.ink3);
+  // the source bar and ribbons, Sankey style
+  const sx = 1255, sTop = 300, sH = 7 * DGAP - 30;
+  let acc = 0;
+  DRAWERS.forEach((d, i) => {
+    const share = arrived[i] / 244 * sH;
+    if (share > .5) {
+      const y0 = sTop + acc, y1 = drawerY(i) - share / 2;
+      const gr = g.createLinearGradient(sx, 0, DX, 0);
+      gr.addColorStop(0, "rgba(240,136,79,.06)"); gr.addColorStop(1, "rgba(240,136,79,.5)");
+      g.fillStyle = gr; g.beginPath();
+      g.moveTo(sx, y0); g.bezierCurveTo(sx + 110, y0, DX - 110, y1, DX - 6, y1);
+      g.lineTo(DX - 6, y1 + Math.max(share, 2)); g.bezierCurveTo(DX - 110, y1 + share, sx + 110, y0 + share, sx, y0 + share);
+      g.closePath(); g.fill();
+      acc += share + 2;
+    }
+  });
+  DRAWERS.forEach((d, i) => {
+    const y = drawerY(i), pop = arrived[i] ? 1 : .5;
+    folder(DX + 22, y, 40, 0, pop);
+    text(d.name, DX + 60, y + 9, F.disp(30), C.ink, "left", pop);
+    text(String(arrived[i]), 1830, y + 9, F.thin(34), arrived[i] ? C.orange : C.ink3, "right");
+  });
+  g.restore();
+}
+
+function counterRain(t) {
+  const shown = files.filter((f) => t >= f.drop + .3).length;
+  const a = seg(t, 3.9, 4.4) * (1 - seg(t, 8.3, 8.9));
+  if (a <= 0) return;
+  text("Downloads", 1800, 330, F.disp(30), C.ink2, "right", a);
+  text(String(shown), 1806, 480, F.thin(170), C.ink, "right", a, -4);
+  text("loose files", 1800, 535, F.disp(34), C.ink3, "right", a);
+}
+
+function openingTitles(t) {
+  caption("This is your Downloads folder.", 960, 790, F.disp(54), C.ink, t, 1.55, 3.7, "center");
+  caption("You keep meaning to sort it.", 960, 560, F.disp(76), C.ink, t, 8.6, 10.0, "center");
+  caption("You never will.", 960, 560, F.disp(76), C.ink, t, 10.0, 11.05, "center", 0);
+}
+
+function brandBeat(t) {                    // 11.1 to 13
+  if (t < 11.1 || t > 13.05) return;
+  g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+  const k = E.back(seg(t, 11.15, 11.6));
+  folder(960, 470, 150 * k, 1 - E.out(seg(t, 11.5, 12.0)));
+  caption("Mise sorts it for you.", 960, 660, F.disp(64), C.ink, t, 11.55, 13.05, "center");
+  const out = seg(t, 12.75, 13.05);
+  if (out > 0) { g.fillStyle = `rgba(15,14,13,${out})`; g.fillRect(0, 0, W, H); }
+}
+
+function scanTitles(t) {
+  caption("It looks inside every file.", 120, 140, F.disp(64), C.ink, t, 13.4, 20.0);
+  caption("Two small AI models on your own graphics card.", 120, 200, F.text(32), C.ink2, t, 13.9, 16.9);
+  caption("Nothing is uploaded. Nothing leaves your computer.", 120, 200, F.text(32), C.ink2, t, 16.9, 20.0, "left", 0);
+}
+function sweepTitles(t) {
+  caption("Then puts each one in its place.", 120, 140, F.disp(64), C.ink, t, 20.3, 26.9);
+  caption("Your two shortcuts stay where they are.", 120, 200, F.text(32), C.ink2, t, 25.0, 27.0);
+}
+
+function stats(t) {                          // 27.3 to 31.2
+  if (t < 27.2 || t > 31.3) return;
+  const out = 1 - seg(t, 30.8, 31.25);
+  const items = [["242", "files put away"], ["20", "seconds"], ["0", "bytes uploaded"]];
+  items.forEach(([n, l], i) => {
+    const a = 27.4 + i * .75, k = E.out5(seg(t, a, a + .6));
+    const x = [200, 860, 1400][i];
+    g.save(); g.globalAlpha = k * out;
+    text(n, x, 600 + (1 - k) * 60, F.thin(300), i === 2 ? C.orange : C.ink, "left", 1, -10);
+    text(l, x + 12, 680 + (1 - k) * 40, F.disp(40), C.ink2);
+    g.restore();
+  });
+  caption("Tested on a real 244-file folder.", 212, 860, F.text(30), C.ink3, t, 29.6, 31.25);
+}
+
+const shots = {};
+for (const n of ["flow", "drawers"]) { const im = new Image(); im.src = `../${n}.jpg`; shots[n] = im; }
+function screens(t) {                         // 31.2 to 36.6
+  if (t < 31.1 || t > 36.7) return;
+  const list = [["flow", 31.2, 34.0, ["See every move", "before it happens."]],
+                ["drawers", 33.8, 36.6, ["Change anything", "with a click.", "Undo it all", "with one."]]];
+  for (const [n, a, b, line] of list) {
+    if (t < a || t > b) continue;
+    const k = E.out5(seg(t, a, a + .9)), out = 1 - seg(t, b - .4, b);
+    const im = shots[n]; if (!im.complete || !im.naturalWidth) continue;
+    const w = 1080 * lerp(1.0, 1.04, seg(t, a, b)), h = w * im.naturalHeight / im.naturalWidth;
+    const x = 1850 - w + (1 - k) * 260, y = (H - h) / 2 + 20;
+    g.save(); g.globalAlpha = k * out;
+    g.shadowColor = "rgba(0,0,0,.7)"; g.shadowBlur = 80; g.shadowOffsetY = 30;
+    rr(x, y, w, h, 22); g.fillStyle = "#000"; g.fill(); g.shadowColor = "transparent";
+    g.save(); rr(x, y, w, h, 22); g.clip(); g.drawImage(im, x, y, w, h); g.restore();
+    g.strokeStyle = "rgba(255,255,255,.1)"; g.lineWidth = 2; rr(x, y, w, h, 22); g.stroke();
+    g.restore();
+    line.forEach((l, i) => caption(l, 110, 450 + i * 74 + (i > 1 ? 30 : 0), F.disp(60), i > 1 ? C.orange : C.ink, t, a + .25 + i * .12, b));
+  }
+  caption("The real app.", 110, 350, F.text(30), C.ink3, t, 31.5, 36.6);
+}
+
+const AUTO = { kind: "img", ext: "PNG", hue: .25 };
+function autopilot(t) {                       // 36.6 to 41.6
+  if (t < 36.5 || t > 41.7) return;
+  const out = 1 - seg(t, 41.25, 41.65);
+  g.save(); g.globalAlpha = out;
+  caption("Turn on Autopilot.", 120, 300, F.disp(76), C.ink, t, 36.7, 41.7);
+  caption("New files find their own place.", 120, 372, F.text(34), C.ink2, t, 37.0, 41.7);
+  caption("You don't lift a finger.", 120, 420, F.text(34), C.ink2, t, 37.2, 41.7);
+  // switch
+  const on = E.out(seg(t, 37.5, 37.8)), sx = 120, sy = 500;
+  rr(sx, sy, 120, 64, 32); g.fillStyle = on > .5 ? C.yellow : "rgba(255,255,255,.12)"; g.fill();
+  g.fillStyle = on > .5 ? "#1a1613" : C.ink; g.beginPath(); g.arc(sx + 32 + on * 56, sy + 32, 24, 0, 7); g.fill();
+  text(on > .5 ? "On" : "Off", sx + 150, sy + 44, F.disp(36), C.ink, "left", seg(t, 37.0, 37.4));
+  // a drawer and a new file arriving
+  const dx = 1500, dy = 560;
+  const da = E.out(seg(t, 36.9, 37.5));
+  folder(dx, dy, 150, 0, da);
+  text("Screenshots", dx, dy + 120, F.disp(32), C.ink, "center", da);
+  const fall = seg(t, 38.0, 38.5), go = seg(t, 39.9, 40.6);
+  if (t > 38.0 && go < 1) {
+    const x0 = 1080, y0 = 560;
+    const e = E.io(go);
+    const x = lerp(x0, dx, e), y = lerp(lerp(-120, y0, E.out5(fall)), dy, e) - Math.sin(e * Math.PI) * 160;
+    card(AUTO, x, y, lerp(.08, 0, e), lerp(1.5, .4, E.in(go)), 1 - seg(go, .85, 1));
+    if (t > 38.5 && go === 0) {                // it waits for the download to settle
+      const r = seg(t, 38.5, 39.85);
+      g.strokeStyle = "rgba(255,255,255,.15)"; g.lineWidth = 6; g.beginPath(); g.arc(x0, y0 + 112, 22, 0, 7); g.stroke();
+      g.strokeStyle = C.yellow; g.beginPath(); g.arc(x0, y0 + 112, 22, -Math.PI / 2, -Math.PI / 2 + r * Math.PI * 2); g.stroke();
+      text("waits for it to finish downloading", x0, y0 + 176, F.text(24), C.ink3, "center", seg(t, 38.6, 38.9));
+    }
+  }
+  if (t > 40.5) {                               // the toast
+    const k = E.out5(seg(t, 40.5, 40.9));
+    const w = 560, x = 960 - w / 2, y = 980 - k * 60;
+    g.globalAlpha = out * k;
+    rr(x, y, w, 70, 35); g.fillStyle = "#f4f1ec"; g.fill();
+    text("Autopilot put 1 file away", x + 34, y + 45, F.disp(27), "#1a1613");
+    text("Undo", x + w - 34, y + 45, F.semi(27), "#b9501c", "right");
+  }
+  g.restore();
+}
+
+function endCard(t) {                          // 41.6 to the end
+  if (t < 41.5) return;
+  const k = E.back(seg(t, 41.6, 42.15));
+  folder(960, 400, 170 * k, 0);
+  caption("Mise", 960, 640, F.disp(150), C.ink, t, 41.9, 99, "center", 30);
+  caption("Every file in its place.", 960, 715, F.text(40), C.ink2, t, 42.3, 99, "center");
+  caption("Free, offline and open source. For Windows.", 960, 850, F.text(30), C.ink3, t, 43.0, 99, "center");
+  caption("github.com/Ennyw/mise", 960, 905, F.disp(34), C.orange, t, 43.3, 99, "center");
+}
+
+function frame(t) {
+  g.save();
+  background(t, t < 11 ? seg(t, 2, 6) : 1);
+  if (t < 27.6) {
+    const { scanX, arrived } = pileScene(t);
+    if (t > 12.9) tags(t, scanX);
+    drawers(t, arrived);
+    counterRain(t);
+    openingTitles(t);
+    scanTitles(t); sweepTitles(t);
+  }
+  brandBeat(t);
+  stats(t);
+  screens(t);
+  autopilot(t);
+  endCard(t);
+  vignette();
+  const fadeIn = 1 - seg(t, 0, .6), fadeOut = seg(t, END - .9, END);
+  if (fadeIn + fadeOut > 0) { g.fillStyle = `rgba(0,0,0,${Math.max(fadeIn, fadeOut)})`; g.fillRect(0, 0, W, H); }
+  g.restore();
+}
+
+// ---------------------------------------------------------------- the score
+// 96 bpm in A minor: a warm pad, a pulse once Mise arrives, plucks for the sweep, hits for the numbers.
+function score(ac, out) {
+  const B = 60 / 96, master = ac.createDynamicsCompressor();
+  master.threshold.value = -16; master.ratio.value = 3; master.attack.value = .01; master.release.value = .25;
+  const vol = ac.createGain(); vol.gain.value = .62;
+  master.connect(vol); vol.connect(out);
+  const verbIn = ac.createGain(); verbIn.gain.value = .35;
+  const conv = ac.createConvolver(), len = ac.sampleRate * 2.8, ir = ac.createBuffer(2, len, ac.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+  conv.buffer = ir; verbIn.connect(conv); conv.connect(master);
+  const noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+  { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  const env = (gn, t, a, peak, hold, rel) => { gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(peak, t + a); gn.gain.setValueAtTime(peak, t + a + hold); gn.gain.exponentialRampToValueAtTime(.0001, t + a + hold + rel); };
+
+  function pad(t, notes, dur, level) {
+    const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.setValueAtTime(700, t); f.frequency.linearRampToValueAtTime(1500, t + dur * .6); f.Q.value = .5;
+    const gn = ac.createGain(); env(gn, t, dur * .35, level, dur * .3, dur * .7);
+    f.connect(gn); gn.connect(master); gn.connect(verbIn);
+    for (const n of notes) for (const det of [-9, 0, 8]) {
+      const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz(n); o.detune.value = det;
+      const og = ac.createGain(); og.gain.value = .05; o.connect(og); og.connect(f); o.start(t); o.stop(t + dur * 1.4);
+    }
+  }
+  function kick(t, level = .9) {
+    const o = ac.createOscillator(), gn = ac.createGain();
+    o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + .18);
+    gn.gain.setValueAtTime(level, t); gn.gain.exponentialRampToValueAtTime(.001, t + .45);
+    o.connect(gn); gn.connect(master); o.start(t); o.stop(t + .5);
+  }
+  function hat(t, level = .12, open = false) {
+    const s = ac.createBufferSource(); s.buffer = noise; const f = ac.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 7500;
+    const gn = ac.createGain(); gn.gain.setValueAtTime(level, t); gn.gain.exponentialRampToValueAtTime(.001, t + (open ? .3 : .06));
+    s.connect(f); f.connect(gn); gn.connect(master); s.start(t, Math.random()); s.stop(t + .35);
+  }
+  function tick(t, level = .1, pitch = 2400) {         // a card landing
+    const s = ac.createBufferSource(); s.buffer = noise; const f = ac.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = pitch; f.Q.value = 3;
+    const gn = ac.createGain(); gn.gain.setValueAtTime(level, t); gn.gain.exponentialRampToValueAtTime(.001, t + .05);
+    s.connect(f); f.connect(gn); gn.connect(master); s.start(t, Math.random()); s.stop(t + .08);
+  }
+  function thud(t, level = .5) {
+    const o = ac.createOscillator(), gn = ac.createGain(); o.type = "sine";
+    o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(50, t + .2);
+    gn.gain.setValueAtTime(level, t); gn.gain.exponentialRampToValueAtTime(.001, t + .35);
+    o.connect(gn); gn.connect(master); o.start(t); o.stop(t + .4); tick(t, .25, 1400);
+  }
+  function pluck(t, n, level = .12, len = .35) {
+    const o = ac.createOscillator(), f = ac.createBiquadFilter(), gn = ac.createGain();
+    o.type = "triangle"; o.frequency.value = hz(n); f.type = "lowpass"; f.frequency.setValueAtTime(4000, t); f.frequency.exponentialRampToValueAtTime(600, t + len);
+    gn.gain.setValueAtTime(level, t); gn.gain.exponentialRampToValueAtTime(.001, t + len);
+    o.connect(f); f.connect(gn); gn.connect(master); gn.connect(verbIn); o.start(t); o.stop(t + len + .05);
+  }
+  function bell(t, n, level = .14) {
+    for (const [mul, l, d] of [[1, 1, 1.6], [2, .4, .9], [3.01, .2, .5]]) {
+      const o = ac.createOscillator(), gn = ac.createGain(); o.frequency.value = hz(n) * mul;
+      gn.gain.setValueAtTime(level * l, t); gn.gain.exponentialRampToValueAtTime(.0001, t + d);
+      o.connect(gn); gn.connect(master); gn.connect(verbIn); o.start(t); o.stop(t + d);
+    }
+  }
+  function whoosh(t, dur = .9, level = .25, up = true) {
+    const s = ac.createBufferSource(); s.buffer = noise; s.loop = true;
+    const f = ac.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(up ? 300 : 5000, t); f.frequency.exponentialRampToValueAtTime(up ? 5000 : 300, t + dur);
+    const gn = ac.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(level, t + dur * .8); gn.gain.linearRampToValueAtTime(0, t + dur);
+    s.connect(f); f.connect(gn); gn.connect(master); s.start(t); s.stop(t + dur + .05);
+  }
+  function boom(t, level = .9) {
+    const o = ac.createOscillator(), gn = ac.createGain();
+    o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(30, t + 1.4);
+    gn.gain.setValueAtTime(level, t); gn.gain.exponentialRampToValueAtTime(.001, t + 1.8);
+    o.connect(gn); gn.connect(master); o.start(t); o.stop(t + 1.9);
+  }
+
+  const T = (s) => ac.currentTime + .25 + s;        // film time to audio time
+  const Am = [57, 60, 64], F_ = [53, 57, 60], Cmaj = [48, 55, 60, 64], G = [55, 59, 62], Am9 = [45, 57, 59, 60, 64];
+  // the opening: one thud, then the rain
+  thud(T(1.0) + .48, .55);
+  files.forEach((f, i) => { if (i > 0 && (i < 40 || i % 3 === 0)) tick(T(f.drop + .48), .05 + Math.random() * .05, 1600 + Math.random() * 2600); });
+  pad(T(1.4), [45, 52], 7, .5);
+  pad(T(5.0), Am, 5, .45);
+  // the dread, then silence, then Mise
+  pad(T(8.4), F_, 2.6, .5);
+  whoosh(T(10.2), .9, .2);
+  boom(T(11.15), .8); bell(T(11.2), 76, .12);
+  pad(T(11.2), [45, ...Am], 2.2, .55);
+  // the scan: pulse comes in
+  const prog = [Am, F_, Cmaj, G];
+  for (let bar = 0; bar < 6; bar++) pad(T(13.1 + bar * 4 * B * 1), prog[bar % 4], 4 * B, .42);
+  for (let b = 0; b < 4 * 7; b++) {
+    const t = 13.1 + b * B;
+    if (t > 27.1) break;
+    kick(T(t), t < 20.3 ? .55 : .85);
+    if (t > 16.8) hat(T(t + B / 2), .1);
+    if (t > 20.3) hat(T(t + B / 4), .05), hat(T(t + 3 * B / 4), .05);
+  }
+  // scan pings as labels appear
+  heroes.forEach((f, i) => tick(T(13.6 + 5 * ((f.x - 80) / 1220)), .12, 3200 + i * 120));
+  // the sweep: drop and plucks
+  whoosh(T(19.4), .95, .3); boom(T(20.35), 1);
+  const arp = [69, 72, 76, 79, 76, 72];
+  for (let i = 0; i < 52; i++) { const t = 20.35 + i * B / 4; if (t > 26.9) break; const ch = prog[Math.floor((t - 13.1) / (4 * B)) % 4]; pluck(T(t), ch[i % ch.length] + 12 + (i % 6 === 5 ? 12 : 0), .07 + (i % 4 === 0 ? .04 : 0)); }
+  // the numbers
+  [27.4, 28.15, 28.9].forEach((t, i) => { boom(T(t), .6); bell(T(t), [69, 72, 76][i], .1); });
+  pad(T(27.4), Am9, 4, .4);
+  // the real app
+  whoosh(T(30.9), .5, .15);
+  pad(T(31.2), F_, 2.8, .4); pad(T(33.8), Cmaj, 2.8, .4);
+  for (let i = 0; i < 18; i++) { const t = 31.2 + i * B / 2; pluck(T(t), arp[i % 6] - 12, .05, .5); if (i % 2 === 0) kick(T(t), .35); }
+  // autopilot
+  pad(T(36.6), G, 2.6, .38); pad(T(39.2), Am, 2.5, .38);
+  tick(T(37.55), .2, 2000);
+  thud(T(38.3), .3);
+  bell(T(40.45), 81, .14); bell(T(40.6), 88, .08);
+  // the end
+  whoosh(T(41.0), .6, .2); boom(T(41.6), .9); bell(T(41.65), 69, .14);
+  pad(T(41.6), Am9, 6, .55);
+  return T(0);
+}
+
+// ---------------------------------------------------------------- run
+async function ready() {
+  await document.fonts.load(F.thin(40)); await document.fonts.load(F.disp(40)); await document.fonts.load(F.semi(20));
+  await Promise.all(Object.values(shots).map((im) => im.decode().catch(() => {})));
+}
+async function record() {
+  await ready();
+  const ac = new AudioContext({ sampleRate: 48000 });
+  await ac.resume();
+  const dest = ac.createMediaStreamDestination();
+  const start = score(ac, dest);
+  const stream = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const type = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus"].find((t) => MediaRecorder.isTypeSupported(t));
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 4.5e6, audioBitsPerSecond: 192e3 });
+  const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  frame(0); rec.start(1000);
+  await new Promise((done) => {
+    (function loop() {
+      const t = ac.currentTime - start;
+      frame(Math.max(0, t));
+      if (t < END + .3) requestAnimationFrame(loop); else done();
+    })();
+  });
+  rec.stop(); await new Promise((r) => (rec.onstop = r));
+  const blob = new Blob(chunks, { type });
+  await fetch("/save?type=" + encodeURIComponent(type), { method: "POST", body: blob });
+  document.title = "saved";
+}
+async function stills() {                    // frames for the README preview GIF
+  await ready();
+  const from = +q.get("from"), to = +q.get("to"), fps = +q.get("fps"), w = +q.get("w");
+  const small = document.createElement("canvas"); small.width = w; small.height = Math.round(w * 9 / 16);
+  const sg = small.getContext("2d");
+  for (let i = 0, t = from; t <= to; i++, t = from + i / fps) {
+    frame(t); sg.drawImage(cv, 0, 0, small.width, small.height);
+    const b = await new Promise((r) => small.toBlob(r, "image/png"));
+    await fetch(`/frame?i=${i}`, { method: "POST", body: b });
+  }
+  document.title = "saved";
+}
+if (q.has("record")) record();
+else if (q.has("stills")) stills();
+else ready().then(() => {
+  if (q.has("t")) frame(+q.get("t"));
+  else { const t0 = performance.now(); (function loop() { frame(window.FREEZE ?? ((performance.now() - t0) / 1000) % END); requestAnimationFrame(loop); })(); }
+});
+</script>
+</body>
+</html>

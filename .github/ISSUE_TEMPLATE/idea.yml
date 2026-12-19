@@ -1,0 +1,11 @@
+name: An idea
+description: Something Mise could sort, notice or do better
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would make Mise better?
+      description: The kind of file or the situation, and what you'd like to happen.
+    validations:
+      required: true

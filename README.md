@@ -1,6 +1,29 @@
+<div align="center">
+
+<img src="mise/web/icon.svg" alt="" width="84">
+
 # Mise
 
-**Your folders, tidy without thinking about it.** Mise watches Downloads and Desktop, looks inside every new file with AI that runs on your own computer, and works out where each one belongs. Click Tidy, or turn on Autopilot and never come back. Every run can be undone.
+**Every file in its place, without lifting a finger.**
+Mise watches your Downloads and Desktop, looks inside each new file with AI that runs on your own computer, and puts it where it belongs. Every move can be undone.
+
+Free and open source. Nothing is uploaded: after a one-time model download it works offline.
+
+[![Watch the launch film](https://img.shields.io/badge/%E2%96%B6%20Watch%20the%2048%20second%20film-111111?style=for-the-badge)](docs/Mise-launch.mp4)
+[![Try it](https://img.shields.io/badge/Try%20it-python%20--m%20mise-555555?style=for-the-badge)](#try-it)
+
+[![tests](https://github.com/Ennyw/mise/actions/workflows/ci.yml/badge.svg)](https://github.com/Ennyw/mise/actions/workflows/ci.yml)
+![python](https://img.shields.io/badge/python-3.10%2B-black)
+![runs offline](https://img.shields.io/badge/runs-offline-black)
+![license](https://img.shields.io/badge/license-MIT-black)
+
+<a href="docs/Mise-launch.mp4"><img src="docs/launch-preview.gif" alt="From the launch film: a pile of 244 files sweeps into seven drawers while a counter of loose files drops to two" width="760"></a>
+
+<sub>From the launch film: 244 files put away in seconds. Click for the whole film, with sound. Every file name in it is made up.</sub>
+
+[What it does](#what-it-does) · [Safety](#what-it-will-never-do) · [Try it](#try-it) · [How it decides](#how-it-decides) · [Under the hood](#under-the-hood)
+
+</div>
 
 The name comes from *mise en place*, the kitchen habit of having everything in its place before you start.
 
@@ -109,6 +132,7 @@ mise/
   web/         the interface: plain HTML, CSS and JavaScript, no build step, no CDN
 tests/         safety tests that need no AI models
 demo/          generator for a folder of fake messy files
+docs/video/    the launch film: drawn in code, recorded with Edge (see CONTRIBUTING.md)
 ```
 
 The web app only listens on `127.0.0.1`. Each launch creates a random token that every request must carry, so other websites open in your browser can't talk to it. A strict Content-Security-Policy stops the page from loading anything from outside.
@@ -119,6 +143,10 @@ On a real 244-file, 1.2 GB desktop folder, a GTX 1050 Ti scanned and sorted ever
 python -m unittest discover tests
 ```
 
+## Contributing
+
+Bug reports and ideas are welcome in [Issues](https://github.com/Ennyw/mise/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) to run Mise from source, and [SECURITY.md](SECURITY.md) to report a security problem privately. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Licence
 
-MIT
+[MIT](LICENSE)

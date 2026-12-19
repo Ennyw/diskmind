@@ -1,0 +1,34 @@
+name: Something went wrong
+description: Mise did something unexpected, or didn't do something it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please don't paste real file names you'd rather keep private: "a PDF invoice" is enough.
+        If a tidy went wrong, open History in Mise and press Undo first. It puts every file back.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what Mise did instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [Scanning, Tidying, Autopilot, Undo, The app window, The command line, Something else]
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: Windows 11, Python 3.12, graphics card (or none)
+  - type: textarea
+    id: output
+    attributes:
+      label: Error text
+      description: Anything Mise showed, or printed in the terminal.
+      render: text
