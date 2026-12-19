@@ -85,10 +85,11 @@ On a real 244-file, 1.2 GB desktop folder, Mise sorted everything into 60 folder
 | Get stuck on a file you're using | Autopilot leaves files that are open in another program where they are and tidies the rest |
 | Act on stale information | If a file changed since the scan, Mise refuses to move it |
 | Touch what isn't loose | Folders, shortcuts, hidden and system files, and downloads still in progress stay where they are |
+| Break Windows or a program | It refuses Windows, Program Files and app-data folders, the top of your Windows drive, program folders and code projects, and keeps every new path short enough for Windows |
 | Download your cloud files | Files that live only in OneDrive are sorted by type without being opened |
 | Send your files anywhere | The models run on your PC. Mise makes no network requests and has no analytics |
 
-Every tidy is in History with an Undo button. These rules are covered by [the tests](tests/test_core.py), including ones that simulate a crash mid-tidy and a file locked by another program, and every release is tested by installing it, sorting made-up files with the AI, undoing, and uninstalling.
+Every tidy is in History with an Undo button. These rules are covered by [the tests](tests/test_core.py), including ones that simulate a crash mid-tidy and a file locked by another program, and every release is tested by installing it, sorting made-up files with the AI, undoing, and uninstalling. Mise has also planned every folder on a whole PC, 2.5 million files in 287,000 folders, without one clash or overwrite.
 
 ## Install
 

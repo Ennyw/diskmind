@@ -542,5 +542,80 @@ class TimeLeft(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class StaysOutOfTheWay(Base):
+    """found by planning every folder on a whole PC: system files, program folders and very long paths"""
+
+    @unittest.skipUnless(os.name == "nt", "Windows file flags")
+    def test_hidden_and_system_files_are_never_moved(self):
+        import ctypes
+        for name, flag in (("bootmgr", 0x2 | 0x4), ("secret.txt", 0x2)):
+            write(self.root, name, b"boot")
+            ctypes.windll.kernel32.SetFileAttributesW(os.path.join(self.root, name), flag)
+        write(self.root, "photo.png", b"png")
+        self.assertEqual([m["src"] for m in core.make_plan(self.root, use_ai=False)["moves"]], ["photo.png"])
+
+    def test_windows_and_program_folders_are_refused(self):
+        sysroot = os.path.join(self.tmp, "Windows")
+        os.makedirs(os.path.join(sysroot, "System32"))
+        write(os.path.join(sysroot, "System32"), "kernel.txt")
+        with mock.patch.dict(os.environ, {"SystemRoot": sysroot}):
+            self.assertIsNotNone(core.protected(os.path.join(sysroot, "System32")))
+            with self.assertRaises(core.SortError):
+                core.make_plan(os.path.join(sysroot, "System32"), use_ai=False)
+            with self.assertRaises(core.SortError):
+                core.validate(os.path.join(sysroot, "System32"), [])
+
+    def test_program_and_code_folders_are_refused(self):
+        write(self.root, "game.exe")
+        write(self.root, "engine.dll")
+        self.assertIn("program", core.protected(self.root))
+        os.remove(os.path.join(self.root, "engine.dll"))
+        os.makedirs(os.path.join(self.root, ".git"))
+        self.assertIn("code project", core.protected(self.root))
+
+    def test_downloads_is_fine(self):
+        write(self.root, "a.pdf")
+        self.assertIsNone(core.protected(self.root))
+
+    def test_long_names_are_shortened_to_fit(self):
+        long = "q" * 200 + ".pdf"
+        write(self.root, long)
+        m = core.make_plan(self.root, use_ai=False)["moves"][0]
+        full = os.path.join(self.root, *m["dest"].split("/"))
+        self.assertLessEqual(len(full), core.MAX_PATH)
+        self.assertTrue(m["dest"].endswith(".pdf"))
+        before = snapshot(self.root)
+        core.apply(self.root, [m])
+        self.assertEqual(sorted(snapshot(self.root).values()), sorted(before.values()))
+
+    def test_a_folder_too_deep_for_any_new_path_is_left_alone(self):
+        deep = self.root
+        while len(deep) < 240:                 # 240 + "\\Documents\\x.pdf" leaves no room for a name
+            deep = os.path.join(deep, "d" * max(1, min(20, 239 - len(deep))))
+        try:
+            os.makedirs(deep)
+            write(deep, "x.pdf")
+        except OSError:
+            self.skipTest("this file system won't make a path that deep")
+        self.assertEqual(core.make_plan(deep, use_ai=False)["moves"], [])
+
+    def test_too_long_destination_is_refused(self):
+        write(self.root, "a.pdf")
+        m = core.make_plan(self.root, use_ai=False)["moves"][0]
+        m["dest"] = "Documents/" + "z" * 250 + ".pdf"
+        with self.assertRaises(core.SortError):
+            core.validate(self.root, [m])
+
+    def test_design_project_grouping_never_makes_a_clash(self):
+        moves = [{"src": "logo.psd", "dest": "Design/Photoshop/logo.psd"},
+                 {"src": "logo.png", "dest": "Images/A/logo.png"},
+                 {"src": "logo (1).png", "dest": "Images/B/logo.png"}]
+        for m in moves:
+            m.update(why="", unsure=False)
+        core.group_projects(moves, self.root)
+        dests = [m["dest"].lower() for m in moves]
+        self.assertEqual(len(set(dests)), len(dests))
+
+
 if __name__ == "__main__":
     unittest.main()

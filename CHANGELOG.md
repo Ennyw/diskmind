@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.4 (2026-12-19)
+
+Found by having Mise plan every folder on a whole PC (2.5 million files in 287,000 folders) without
+moving anything. It never planned an overwrite or a clash; these are the gaps it did find.
+
+- **Hidden and system files are left alone.** At the top of a drive Mise would have planned to move
+  Windows boot and swap files. Anything Windows marks hidden or system is now never touched.
+- **Won't tidy where it shouldn't.** Windows, Program Files, ProgramData and app-data folders, the top of
+  your Windows drive, a program's own folder (one with .dll files) and code projects are refused, with
+  the reason shown.
+- **Paths always fit.** A long file name in a deep folder could make a new path longer than Windows
+  allows, which stopped the whole Tidy (safely: everything was put back). Mise now shortens such names
+  to fit, and leaves a file be if no name would fit.
+
 ## 1.0.3 (2026-12-19)
 
 - **A better first time estimate.** Before Mise has measured your computer, it now guesses from how fast

@@ -153,7 +153,7 @@ def folder(path):
 def signature(path):
     try:
         return frozenset((e.name, e.stat().st_size, int(e.stat().st_mtime)) for e in os.scandir(path)
-                         if e.is_file() and core.loose(e.name))
+                         if core.loose_entry(e))
     except OSError:
         return frozenset()
 
@@ -453,6 +453,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/watch":
             if not os.path.isdir(root):
                 return self.fail("That folder doesn't exist. Check the path or pick one with Browse.")
+            why = core.protected(root)
+            if why and data.get("on", True):
+                return self.fail(why)
             cfg = load_config()
             cur = [p for p in cfg.get("watch", watched()) if norm(p) != norm(root)]
             if data.get("on", True):

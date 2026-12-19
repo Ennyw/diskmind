@@ -3,6 +3,8 @@
 Safety rules, enforced here and covered by tests/test_core.py:
 - never deletes and never overwrites anything
 - only moves files into subfolders of the folder being tidied
+- leaves hidden and system files alone, and won't tidy Windows, program or app-data folders
+- keeps every new path short enough for Windows (260 characters)
 - refuses to apply if a file changed since it was planned, or if a destination is invalid or taken
 - if anything fails part-way, every move already made is rolled back
 - every applied run is logged in ~/.mise/history and can be undone
@@ -13,6 +15,7 @@ import os
 import re
 import struct
 import sys
+import tempfile
 import time
 from collections import defaultdict
 
@@ -149,10 +152,24 @@ def date_of(mtime):
     return time.strftime("%Y-%m-%d", time.localtime(mtime))
 
 
+MAX_PATH = 259          # the longest full path most Windows programs (and Explorer) can open
+
+
+def fits(root, dest):
+    return len(os.path.join(os.path.abspath(root), *dest.split("/"))) <= MAX_PATH
+
+
 def unique_dest(root, folder, name, taken):
-    dest, n = f"{folder}/{name}", 2
+    """a free destination for name in folder, shortening the name if the full path would be too long for
+    Windows; None if even a short name won't fit"""
+    b, x = os.path.splitext(name)
+    room = MAX_PATH - len(os.path.join(os.path.abspath(root), *folder.split("/"))) - 1 - len(x) - 5   # 5: " (99)"
+    if room < 8:
+        return None
+    if len(b) > room:
+        b = b[:room].rstrip(". ")
+    dest, n = f"{folder}/{b}{x}", 2
     while dest.lower() in taken or os.path.exists(os.path.join(root, *dest.split("/"))):
-        b, x = os.path.splitext(name)
         dest = f"{folder}/{b} ({n}){x}"
         n += 1
     return dest
@@ -168,6 +185,52 @@ CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000     # offline, recall-on-open, recall-o
 def cloud_only(st):
     """True for a file whose contents live only in the cloud: reading it would download it, so Mise doesn't"""
     return bool(getattr(st, "st_file_attributes", 0) & CLOUD_ONLY)
+
+
+HIDDEN_OR_SYSTEM = 0x2 | 0x4
+
+
+def hidden(st):
+    """Windows' hidden or system flag: boot files, swap files, NTUSER.DAT and the like are never Mise's to move"""
+    return bool(getattr(st, "st_file_attributes", 0) & HIDDEN_OR_SYSTEM)
+
+
+def loose_entry(e):
+    try:
+        return e.is_file() and loose(e.name) and not hidden(e.stat())
+    except OSError:
+        return False
+
+
+def _under(path, top):
+    return path == top or path.startswith(top.rstrip("\\/") + os.sep)
+
+
+def protected(root):
+    """why Mise won't tidy root, or None. Moving files out of these would break Windows or a program."""
+    real = lambda x: os.path.normcase(os.path.realpath(x))      # full long names: C:\\Users\\RUNNER~1 and friends
+    p = real(root)
+    if os.name == "nt":
+        drive = os.path.normcase((os.environ.get("SystemDrive") or "C:") + "\\")
+        if p == drive:
+            return "This is the top of your Windows drive. Pick a folder inside it, like Downloads."
+        temp = real(tempfile.gettempdir())
+        for var in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "APPDATA", "LOCALAPPDATA"):
+            top = os.environ.get(var)
+            in_temp = var == "LOCALAPPDATA" and _under(p, temp) and p != temp     # a scratch folder in Temp is fine
+            if top and _under(p, real(top)) and not in_temp:
+                return "Windows and your programs keep their own files here. Mise won't move them."
+    try:
+        entries = list(os.scandir(root))
+        names = [e.name.lower() for e in entries]
+        visible = [e.name.lower() for e in entries if e.is_file() and not hidden(e.stat())]
+    except OSError:
+        return None
+    if ".git" in names:
+        return "This is a code project. Moving its files would break it."
+    if any(n.endswith((".dll", ".sys", ".so", ".dylib")) for n in visible):   # hidden ones (swapfile.sys) are skipped anyway
+        return "This looks like a program's own folder. Moving its files would stop it working."
+    return None
 
 
 def loose(name):
@@ -201,8 +264,11 @@ def make_plan(root, progress=None, use_ai=True):
     root = os.path.abspath(root)
     if not os.path.isdir(root):
         raise SortError(f"{root} isn't a folder")
+    why = protected(root)
+    if why:
+        raise SortError(why)
     say = progress or (lambda stage, done=0, total=0, **kw: None)
-    files = sorted((e for e in os.scandir(root) if e.is_file() and loose(e.name)),
+    files = sorted((e for e in os.scandir(root) if loose_entry(e)),
                    key=lambda e: e.name.lower())
     by_size = defaultdict(list)
     for e in files:
@@ -244,6 +310,8 @@ def make_plan(root, progress=None, use_ai=True):
                 why = {"Screenshots": "Named like a screenshot", "Photos": "Camera photo (has camera data)",
                        "GIFs": "Animated GIF", "Other images": "Image"}[k]
         dest = unique_dest(root, folder, name, taken)
+        if dest is None:                     # the folder is so deep that no new path would fit: leave it be
+            continue
         taken.add(dest.lower())
         moves.append({"id": len(moves), "src": e.name, "dest": dest, "why": why, "kind": kind,
                       "size": st.st_size, "mtime": st.st_mtime, "unsure": False, "cloud": cloud_only(st)})
@@ -252,7 +320,7 @@ def make_plan(root, progress=None, use_ai=True):
             add_ai(root, moves, say)
         except ImportError as err:
             say(f"AI models unavailable ({err}); sorted by file type only", 0, 0)
-    group_projects(moves)
+    group_projects(moves, root)
     for m in moves:
         m["proposed"] = m["dest"]
     say("Done", len(files), len(files))
@@ -339,10 +407,10 @@ def retarget(root, moves, m, folder, label):
     if label and (GENERIC.match(stem) or not stem):
         name = f"{date_of(m['mtime'])} {label}{ext}"
     taken = {x["dest"].lower() for x in moves if x is not m}
-    m["dest"] = unique_dest(root, folder, name, taken)
+    m["dest"] = unique_dest(root, folder, name, taken) or m["dest"]
 
 
-def group_projects(moves):
+def group_projects(moves, root=None):
     """a design source and its exports (logo.psd + logo.png) stay together in one project folder"""
     def stem(name):
         b = re.sub(r"\.(jpe?g|png|webp)$", "", os.path.splitext(name)[0], flags=re.I)
@@ -355,6 +423,11 @@ def group_projects(moves):
         srcs = [m for m in ms if os.path.splitext(m["src"])[1].lower() in SOURCES]
         if len(ms) > 1 and srcs:
             folder = "Design projects/" + safe_part(os.path.splitext(srcs[0]["src"])[0], "Untitled project")
+            new = [f"{folder}/{m['dest'].rsplit('/', 1)[1]}" for m in ms]
+            others = {x["dest"].lower() for x in moves if x not in ms}
+            if len({d.lower() for d in new}) < len(new) or any(d.lower() in others for d in new) or (root and any(
+                    not fits(root, d) or os.path.exists(_abs(root, d)) for d in new)):
+                continue                     # grouping would clash or not fit: leave them in their own folders
             for m in ms:
                 m["why"] = f"Design project: kept with its {len(ms) - 1} related file{'s' if len(ms) > 2 else ''}"
                 m["dest"] = f"{folder}/{m['dest'].rsplit('/', 1)[1]}"
@@ -369,6 +442,9 @@ def _abs(root, rel):
 def validate(root, moves):
     """raise SortError if any move is unsafe; returns the moves that will actually happen"""
     root = os.path.abspath(root)
+    why = protected(root)
+    if why:
+        raise SortError(why)
     active = [m for m in moves if not m.get("skip")]
     seen = set()
     for m in active:
@@ -384,6 +460,8 @@ def validate(root, moves):
         if why:
             raise SortError(f"Can't move '{src}': {why}.")
         full = os.path.abspath(_abs(root, m["dest"]))
+        if not fits(root, m["dest"]):
+            raise SortError(f"Can't move '{src}': the new path would be too long for Windows.")
         if os.path.commonpath([root, full]) != root:
             raise SortError(f"Can't move '{src}' outside the folder.")
         if m["dest"].lower() in seen:
