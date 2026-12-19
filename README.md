@@ -32,7 +32,7 @@ Your Downloads folder is a pile because sorting it is boring, and file-type rule
 
 | | |
 |---|---|
-| **On-device AI** | Two compact models run on your processor through ONNX Runtime. No account, no API key, no cloud, no graphics card needed. The installer brings everything, so it works offline from the first minute. |
+| **On-device AI** | Two proven open models run on your processor through ONNX Runtime. No account, no API key, no cloud, no graphics card needed. The installer brings everything, so it works offline from the first minute. |
 | **Understands content** | Images are sorted into screenshots, photos, memes, logos, artwork, thumbnails, product shots and photos of documents. Documents into invoices, CVs, tickets, bank letters, coursework, scripts and more. |
 | **Learns from you** | Move a file to a different drawer and Mise remembers. After a few examples, a classifier trained on your choices sorts the next ones your way. It trains on your PC in a fraction of a second. |
 | **Names things properly** | `download (2).png` becomes `2026-12-14 website screenshot.png`. `document (3).pdf` becomes `2026-12-05 Train ticket.pdf`. Good names are left alone. |
@@ -66,11 +66,11 @@ flowchart LR
 
 | Model | Job | In the app | Runs on |
 |---|---|---|---|
-| CLIP ViT-B/32 image encoder (OpenAI) | What a picture shows | {{CLIP}} | Any 64-bit processor, through ONNX Runtime |
-| all-MiniLM-L6-v2 (Sentence Transformers) | What a document is about | {{MINILM}} | Any 64-bit processor, through ONNX Runtime |
+| CLIP ViT-B/32 image encoder (OpenAI) | What a picture shows | 352 MB | Any 64-bit processor, through ONNX Runtime |
+| all-MiniLM-L6-v2 (Sentence Transformers) | What a document is about | 90 MB | Any 64-bit processor, through ONNX Runtime |
 | Your classifier | Sorting like you do | A few KB | Plain NumPy, trained on your PC |
 
-The models are converted from the originals by [`tools/export_models.py`](tools/export_models.py) on every release. A smaller 8-bit version only ships if it picks the same category as the original model on a mixed test set of screenshots, pages of text, captioned pictures, logos and photos, and on a dozen kinds of document. {{REPORT}} The full report is attached to each release as `model-report.json`.
+The models are converted from the originals by [`tools/export_models.py`](tools/export_models.py) on every release. The release build checks that the converted models give the same answers as the originals on a mixed test set of screenshots, pages of text, captioned pictures, logos and photos, and on a dozen kinds of document. For 1.0 they match on every one (cosine similarity 0.99999). Smaller 8-bit versions are tried as well and only ship if they pass the same check; for 1.0 they didn't (the image model agreed on 88% of pictures), so Mise ships full precision rather than trade accuracy for size. The full report is attached to each release as `model-report.json`.
 
 On a real 244-file, 1.2 GB desktop folder, Mise sorted everything into 60 folders in about 20 seconds, and undo restored every file byte for byte.
 
@@ -92,7 +92,7 @@ Every tidy is in History with an Undo button. These rules are covered by [the te
 
 ## Install
 
-**Windows 10 or 11 (64-bit):** download [**Mise-Setup.exe**](https://github.com/Ennyw/mise/releases/latest/download/Mise-Setup.exe) and run it. It installs for you only, without asking for admin rights, and adds Mise to the Start Menu. Mise opens straight away and starts reading Downloads and Desktop. Reading changes nothing.
+**Windows 10 or 11 (64-bit):** download [**Mise-Setup.exe**](https://github.com/Ennyw/mise/releases/latest/download/Mise-Setup.exe) (about 270 MB) and run it. It installs for you only, without asking for admin rights, and adds Mise to the Start Menu. Mise opens straight away and starts reading Downloads and Desktop. Reading changes nothing.
 
 Mise isn't code-signed yet, so Windows SmartScreen may say it "protected your PC". Choose **More info**, then **Run anyway**. Each release lists SHA-256 checksums so you can check your download.
 
@@ -109,7 +109,7 @@ pip install -r requirements.txt
 python -m mise
 ```
 
-From source, Mise runs the original models with PyTorch, downloading them once (about 700 MB). To run the small ONNX versions instead, unzip `mise-models.zip` from the [latest release](https://github.com/Ennyw/mise/releases/latest) into `~/.mise/models` and `pip install onnxruntime tokenizers`. Without any AI packages Mise still works, sorting by file type.
+From source, Mise runs the original models with PyTorch, downloading them once (about 700 MB). To run the converted ONNX versions instead (no PyTorch needed), unzip `mise-models.zip` from the [latest release](https://github.com/Ennyw/mise/releases/latest) into `~/.mise/models` and `pip install onnxruntime tokenizers`. Without any AI packages Mise still works, sorting by file type.
 
 `python -m mise shortcut` adds it to the Start Menu and Desktop. To try it on fake files first: `python demo/make_demo.py "C:\Temp\Messy Downloads"`, then *Add a folder*.
 

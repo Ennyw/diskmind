@@ -5,9 +5,9 @@
 The first release, with a one-click Windows installer.
 
 - **Mise-Setup.exe**: installs for you only, with no admin rights, Python or downloads needed. The AI
-  comes with it, converted to ONNX and compressed, and runs on any processor through ONNX Runtime.
+  comes with it, converted to ONNX, and runs on any processor through ONNX Runtime.
 - **Every release is tested as you'd get it**: GitHub Actions installs it, sorts made-up files with the AI,
-  tidies, undoes, checks every file is back byte for byte, and uninstalls. The compressed models only ship
+  tidies, undoes, checks every file is back byte for byte, and uninstalls. The converted models only ship
   if they sort test images and documents the same way as the originals.
 - **Watches Downloads and Desktop** and scans new files as they arrive. Add any other folder.
 - **Looks inside files** with two AI models running on your own computer: CLIP for images, MiniLM
