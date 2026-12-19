@@ -280,7 +280,8 @@ class Learning(Base):
 
 class AutoScanRules(unittest.TestCase):
     def test_half_downloaded_and_hidden_files_are_not_loose(self):
-        for name in ("movie.mp4.crdownload", "setup.exe.part", "a.tmp", "~$report.docx", ".DS_Store", "desktop.ini"):
+        for name in ("movie.mp4.crdownload", "setup.exe.part", "a.tmp", "~$report.docx", ".DS_Store", "desktop.ini",
+                     "Mise.lnk", "Spotify.url"):
             self.assertFalse(core.loose(name), name)
         for name in ("movie.mp4", "report.docx", "photo.jpg"):
             self.assertTrue(core.loose(name), name)

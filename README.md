@@ -44,7 +44,17 @@ pip install -r requirements.txt
 python -m mise
 ```
 
-Your browser opens Mise at `http://127.0.0.1:8765` and it starts looking through Downloads and Desktop straight away. Looking changes nothing. On Windows you can also double-click `Mise.bat`.
+Mise opens in its own window and starts looking through Downloads and Desktop straight away. Looking changes nothing. Close the window and Mise stops.
+
+To start it like any other app, add it to the Start Menu and Desktop:
+
+```powershell
+python -m mise shortcut
+```
+
+Or double-click `Mise.bat`. Add `--browser` to open it in a normal browser tab instead.
+
+**Why a window and not an installer?** Mise's interface is plain HTML drawn by the browser engine already on your computer (Edge comes with Windows), opened in app mode: no tabs, no address bar, its own separate profile. That keeps Mise to a few hundred kilobytes with nothing to install beyond Python, and the same code runs on Windows, macOS and Linux. Only one copy runs at a time: starting it again brings back the open window. Shortcuts already on your Desktop are always left where they are.
 
 The first scan downloads the two models (about 700 MB, once). To keep them off drive C:, create `~/.mise/config.json` containing `{"hf_home": "D:/models"}`. Without the AI packages installed, Mise still works and sorts by file type.
 
@@ -93,6 +103,7 @@ mise/
   core.py      planning, safe apply, rollback, undo, history, learning (stdlib only)
   ai.py        CLIP + MiniLM: image and document understanding, the learned classifier
   server.py    local web app on 127.0.0.1: folder watcher, scan queue, autopilot, per-launch access token
+  window.py    the app window, one copy at a time, Start Menu and Desktop shortcuts
   web/         the interface: plain HTML, CSS and JavaScript, no build step, no CDN
 tests/         safety tests that need no AI models
 demo/          generator for a folder of fake messy files

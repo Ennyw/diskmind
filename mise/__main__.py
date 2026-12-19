@@ -1,6 +1,8 @@
 """Mise: put a folder in order.
 
-  python -m mise                      open the app in your browser
+  python -m mise                      open the app in its own window
+  python -m mise --browser            open it in a normal browser tab instead
+  python -m mise shortcut             add Mise to the Start Menu and Desktop (Windows)
   python -m mise plan  <folder>       print what would move where (changes nothing)
   python -m mise apply <folder>       scan and move in one go, then print how to undo
   python -m mise undo  [run-id]       undo the most recent run (or a specific one)
@@ -19,12 +21,18 @@ from . import core
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     use_ai = "--no-ai" not in args
-    args = [a for a in args if a != "--no-ai"]
+    tab = "--browser" in args
+    args = [a for a in args if a not in ("--no-ai", "--browser")]
     if not args or args[0] in ("ui", "app"):
         from .server import serve
         port = int(args[1]) if len(args) > 1 and args[0] in ("ui", "app") else 8765
-        return serve(port)
+        return serve(port, app=not tab)
     cmd = args[0]
+    if cmd == "shortcut":
+        from .window import make_shortcuts
+        for p in make_shortcuts(desktop="--no-desktop" not in sys.argv):
+            print("Made", p)
+        return
     try:
         if cmd in ("plan", "apply") and len(args) == 2:
             last = [None]

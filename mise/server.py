@@ -491,7 +491,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def serve(port=8765, open_browser=True):
+def serve(port=8765, open_browser=True, app=True):
+    from . import window
+    if open_browser:
+        url = window.already_running()
+        if url:                                   # one Mise at a time: show the one that's running
+            window.open_window(url) if app else webbrowser.open(url)
+            print(f"Mise is already running at {url}")
+            return
     for p in range(port, port + 20):
         try:
             httpd = ThreadingHTTPServer(("127.0.0.1", p), Handler)
@@ -503,10 +510,16 @@ def serve(port=8765, open_browser=True):
     threading.Thread(target=worker, daemon=True, name="mise-worker").start()
     threading.Thread(target=watcher, daemon=True, name="mise-watcher").start()
     url = f"http://127.0.0.1:{httpd.server_port}/"
-    print(f"Mise is running at {url}  (Ctrl+C to stop)")
-    if open_browser:
+    window.mark_running(httpd.server_port)
+    print(f"Mise is running at {url}  (close its window or press Ctrl+C to stop)")
+    if open_browser and app:
+        window.watch_window(window.open_window(url), lambda: threading.Thread(target=httpd.shutdown, daemon=True).start())
+    elif open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
+    finally:
+        window.mark_stopped()
+        httpd.server_close()

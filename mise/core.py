@@ -38,6 +38,7 @@ TYPES = {
 }
 EXT = {e: cat for cat, es in TYPES.items() for e in es.split()}
 SKIP = {"desktop.ini", "thumbs.db", ".ds_store"}
+STAYS = (".lnk", ".url", ".appref-ms")        # shortcuts live on the Desktop on purpose
 PARTIAL = (".crdownload", ".part", ".partial", ".download", ".opdownload", ".tmp", ".!ut")   # downloads still arriving
 SOURCES = {".psd", ".psb", ".aep", ".aet", ".prproj", ".ai", ".blend", ".fig", ".xd"}
 DUPLICATES = "_Duplicates"
@@ -163,7 +164,7 @@ def copyish(name):
 def loose(name):
     """a file Mise should consider: not system, hidden, an Office lock file or a download still in progress"""
     low = name.lower()
-    return low not in SKIP and not name.startswith(("~$", ".")) and not low.endswith(PARTIAL)
+    return low not in SKIP and not name.startswith(("~$", ".")) and not low.endswith(PARTIAL) and not low.endswith(STAYS)
 
 
 def base_stem(name):
