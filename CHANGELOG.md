@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0 (2026-12-19)
+
+**Names that read like a person wrote them.**
+
+- `download (3).png` becomes `Zombie character, 24 Sep 2022.png`: what it is, then the day it arrived,
+  rather than `2022-09-24 zombie character.png`.
+- The one-word subject is only used when the AI is fairly sure of it, so no more `jacket character` or
+  `thumbnail meme`. Otherwise it's just `Character` or `Meme`.
+- A copy never takes the original's name: `Booking (1).webp` no longer becomes `Booking.webp` while the
+  original becomes `Booking (2).webp`.
+- No date is added when there's nothing better to call a file, and camera names (`IMG_1234`, `DSC_0042`,
+  `PXL_…`) are left alone.
+- Canva's `Untitled design` and `Untitled (1600 × 900px)` count as names that say nothing, and get a
+  real name.
+- Browser full-page captures (`screencapture-booking-…`) become `Booking screenshot, 24 Sep 2022.png`.
+- Files kept together as a design project keep matching names.
+- The reason shown for each file reads better: "Looks like a cat character", not "a character of a cat".
+
 ## 1.1.0 (2026-12-19)
 
 **Fewer files it isn't sure about.** On a real 304-file test set the pile that needs you went from 33

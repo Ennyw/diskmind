@@ -49,7 +49,14 @@ DUPLICATES = "_Duplicates"
 SCREEN_SIZES = {(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 720), (1600, 900), (1440, 900),
                 (1680, 1050), (1920, 1200), (2560, 1080), (3440, 1440), (1170, 2532), (1080, 2400), (1080, 1920),
                 (1284, 2778), (1179, 2556), (750, 1334), (828, 1792)}
-GENERIC = re.compile(r"^(download|untitled|image|img|unnamed|file|document|new|copy|copi)([ _-]?\(?\d*\)?)*$", re.I)
+GENERIC = re.compile(r"^(download|untitled( design)?|image|img|unnamed|file|document|new|copy|copi|photo|picture|pic|"
+                     r"new project)([ _-]?\(?\d*\)?)*$", re.I)
+CAMERA = re.compile(r"^(img|dsc|dscn|dscf|pxl|mvimg|vid|gopr)[_-]?\d{3,}", re.I)    # a camera's own name: leave it be
+SIZE_TAG = re.compile(r"\s*\(\s*\d+\s*[x\u00d7]\s*\d+\s*(px)?\s*\)", re.I)          # Canva-style "(1200 × 1200px)"
+SCREENCAPTURE = re.compile(r"^screencapture-(?:www-)?([a-z0-9]+)", re.I)               # Firefox/Chrome full-page captures
+SUBJECT_SURE = 0.33     # below this the one-word subject is more often wrong than right, so names leave it out
+NOT_SUBJECTS = {"logo", "text", "thumbnail", "banner", "poster", "flyer", "icon", "button", "pattern", "texture", "abstract",
+                "art", "painting", "sketch", "3d", "render", "character", "cartoon", "document", "form"}
 NAME_HINTS = [
     (r"screen[\s_-]?shot|capture|snip", "Images/Screenshots"),
     (r"\bpfp\b|avatar|profile[\s_-]?pic|_(400x400|200x200|128x128)\b", "Images/Characters & avatars"),   # X/Twitter avatar sizes
@@ -155,6 +162,39 @@ def bad_dest(dest):
 
 def date_of(mtime):
     return time.strftime("%Y-%m-%d", time.localtime(mtime))
+
+
+def an(phrase):
+    return ("an " if phrase[:1].lower() in "aeiou" else "a ") + phrase
+
+
+def nice_date(mtime):
+    t = time.localtime(mtime)
+    return f"{t.tm_mday} {time.strftime('%b %Y', t)}"
+
+
+def generic(stem):
+    """a name that says nothing about the file: download (3), Untitled design, image0, copy"""
+    stem = SIZE_TAG.sub("", stem).strip()
+    return not stem or (bool(GENERIC.match(stem)) and not CAMERA.match(stem))
+
+
+def labelled(label, mtime, ext):
+    """'Website screenshot, 24 Aug 2022.jpg': what it is, then the day it arrived"""
+    label = label[:1].upper() + label[1:]
+    return f"{label}, {nice_date(mtime)}{ext}"
+
+
+def image_label(r, cat):
+    """a short plain name for an image: 'Zombie character', 'Trophy logo', 'Invoice photo', or just 'Screenshot'"""
+    kind = cat.split("/")[-1]
+    subject = r.get("subject") if r.get("subject_conf", 1) >= SUBJECT_SURE and r.get("subject") not in NOT_SUBJECTS else None
+    if kind == "Documents & receipts":
+        return f"{subject} photo" if subject in ("receipt", "ticket", "invoice", "letter", "money") else "Document photo"
+    word = CAT_WORD.get(kind, "")
+    if not word:
+        return subject or ""
+    return f"{subject} {word}" if subject and subject not in word else word
 
 
 MAX_PATH = 259          # the longest full path most Windows programs (and Explorer) can open
@@ -295,15 +335,17 @@ def make_plan(root, progress=None, use_ai=True):
                 else:
                     seen[h] = e.name
     moves, taken = [], set()
+    present = {e.name.lower() for e in files}
     for e in files:
         st = e.stat()
         ext = os.path.splitext(e.name)[1].lower()
         name = e.name
         stem = base_stem(name)
-        if GENERIC.match(stem) or not stem:
-            name = f"{date_of(st.st_mtime)} {stem}".strip() + ext
-        elif stem != os.path.splitext(name)[0]:
-            name = stem + ext                                                 # drop " (1)" copy suffixes
+        cap = SCREENCAPTURE.match(stem)
+        if cap:
+            name = labelled(f"{cap.group(1).capitalize()} screenshot", st.st_mtime, ext)
+        elif stem != os.path.splitext(name)[0] and (stem + ext).lower() not in present:
+            name = stem + ext              # drop a " (1)" copy suffix, but never take the name of a file that's still here
         if e.name in dup_of:
             folder, why, kind = DUPLICATES, f"Exact copy of {dup_of[e.name]}", "duplicate"
         else:
@@ -363,25 +405,24 @@ def add_ai(root, moves, say):
                 pr = learned_img.predict_proba([e])[0]
                 if pr.max() >= 0.6:
                     cat, why, learned = learned_img.classes_[pr.argmax()], f"Learned from your corrections ({pr.max():.0%})", True
-            hint = next((c for rx, c in NAME_HINTS if re.search(rx, m["src"], re.I)), None)
+            hint = None if generic(base_stem(m["src"])) else next((c for rx, c in NAME_HINTS if re.search(rx, m["src"], re.I)), None)
             word = CAT_WORD[r["cat"].split("/")[1]]
-            seen = f"{word} of a {r['subject']}" if r["subject"] not in word else word
+            seen = image_label(r, r["cat"]).lower() or word
             if learned:
                 pass
             elif "/Screenshots/" in m["dest"]:
                 why = "Named like a screenshot"
             elif hint:
                 same = hint == r["cat"]
-                cat, why = hint, f"Name says {hint.split('/')[1].lower()}" + (f", and it looks like a {seen}" if same else "")
+                cat, why = hint, f"Name says {hint.split('/')[1].lower()}" + (f", and it looks like {an(seen)}" if same else "")
             elif r["conf"] >= 0.45:
-                cat, why = r["cat"], f"Looks like a {seen} ({r['conf']:.0%} sure)"
+                cat, why = r["cat"], f"Looks like {an(seen)} ({r['conf']:.0%} sure)"
             elif screen_sized(os.path.join(root, m["src"])) and r["cat"].endswith("Screenshots"):
                 cat, why = "Images/Screenshots", f"Screen-sized, probably a screenshot ({r['conf']:.0%} sure)"
             else:
                 cat, why = "Images/Other images", f"Not sure: maybe {r['cat'].split('/')[1].lower()} ({r['conf']:.0%})"
                 m["unsure"] = True
-            w = CAT_WORD.get(cat.split("/")[-1], "")
-            retarget(root, moves, m, cat, ai.safe_name(f"{r['subject']} {w}".strip() if r["subject"] not in w else w))
+            retarget(root, moves, m, cat, ai.safe_name(image_label(r, cat)))
             m["why"], m["kind"], m["emb"] = why, "image", [round(float(x), 5) for x in e]
             m["alts"] = [c for c in r.get("alts", []) if c != m["dest"].rsplit("/", 1)[0]][:3]
         # an unsure image that is near-identical to one Mise is sure about (another size, a crop, a re-save) goes with it
@@ -420,8 +461,8 @@ def retarget(root, moves, m, folder, label):
     """send a planned file to another folder; generic names take the AI's label"""
     name = m["dest"].rsplit("/", 1)[1]
     stem, ext = base_stem(m["src"]), os.path.splitext(m["src"])[1]
-    if label and (GENERIC.match(stem) or not stem):
-        name = f"{date_of(m['mtime'])} {label}{ext}"
+    if label and generic(stem):
+        name = labelled(label, m["mtime"], ext)
     taken = {x["dest"].lower() for x in moves if x is not m}
     m["dest"] = unique_dest(root, folder, name, taken) or m["dest"]
 
@@ -439,14 +480,16 @@ def group_projects(moves, root=None):
         srcs = [m for m in ms if os.path.splitext(m["src"])[1].lower() in SOURCES]
         if len(ms) > 1 and srcs:
             folder = "Design projects/" + safe_part(os.path.splitext(srcs[0]["src"])[0], "Untitled project")
-            new = [f"{folder}/{m['dest'].rsplit('/', 1)[1]}" for m in ms]
+            new = [f"{folder}/{base_stem(m['src'])}{os.path.splitext(m['src'])[1]}" for m in ms]   # names stay matching
+            if len({d.lower() for d in new}) < len(new):
+                new = [f"{folder}/{m['src']}" for m in ms]
             others = {x["dest"].lower() for x in moves if x not in ms}
             if len({d.lower() for d in new}) < len(new) or any(d.lower() in others for d in new) or (root and any(
                     not fits(root, d) or os.path.exists(_abs(root, d)) for d in new)):
                 continue                     # grouping would clash or not fit: leave them in their own folders
-            for m in ms:
+            for m, d in zip(ms, new):
                 m["why"] = f"Design project: kept with its {len(ms) - 1} related file{'s' if len(ms) > 2 else ''}"
-                m["dest"] = f"{folder}/{m['dest'].rsplit('/', 1)[1]}"
+                m["dest"] = d
                 m["unsure"] = False
 
 

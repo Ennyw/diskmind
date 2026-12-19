@@ -294,8 +294,9 @@ def classify_images(embs):
         probs = softmax(100 * (m.cat_emb @ e))
         top = int(probs.argmax())
         alts = [m.image_cats[int(i)] for i in np.argsort(-probs)[:4]]
+        sp = softmax(100 * (m.subj_emb @ e))
         res.append({"cat": m.image_cats[top], "conf": float(probs[top]),
-                    "subject": SUBJECTS[int((m.subj_emb @ e).argmax())], "alts": alts})
+                    "subject": SUBJECTS[int(sp.argmax())], "subject_conf": float(sp.max()), "alts": alts})
     return res
 
 

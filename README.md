@@ -35,7 +35,7 @@ Your Downloads folder is a pile because sorting it is boring, and file-type rule
 | **On-device AI** | Two proven open models run on your processor through ONNX Runtime. No account, no API key, no cloud, no graphics card needed. The installer brings everything, so it works offline from the first minute. |
 | **Understands content** | Images are sorted into screenshots, photos, memes, characters and avatars, logos, artwork, thumbnails, product shots, backgrounds and photos of documents. Documents into invoices, CVs, tickets, bank letters, coursework, scripts and more. |
 | **Learns from you** | Move a file to a different drawer and Mise remembers. After a few examples, a classifier trained on your choices sorts the next ones your way. It trains on your PC in a fraction of a second. |
-| **Names things properly** | `download (2).png` becomes `2026-12-14 website screenshot.png`. `document (3).pdf` becomes `2026-12-05 Train ticket.pdf`. Good names are left alone. |
+| **Names things properly** | `download (2).png` becomes `Website screenshot, 14 Dec 2026.png`. `document (3).pdf` becomes `Train ticket, 5 Dec 2026.pdf`. Good names, and camera names like `IMG_1234`, are left alone. |
 | **Autopilot** | Turn it on for a folder and new files Mise is sure about put themselves away. Files it isn't sure about wait for you, with its three best guesses as one-click answers. |
 | **Can't lose a file** | It never deletes or overwrites, records every tidy before the first move, and undoes anything, even after a crash. [Details below.](#built-so-it-cant-lose-a-file) |
 

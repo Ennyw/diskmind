@@ -93,11 +93,11 @@ class Planning(Base):
         write(self.root, "b.txt", b"bbbb")
         self.assertFalse(any(m["dest"].startswith("_Duplicates") for m in self.plan()["moves"]))
 
-    def test_generic_names_get_a_date_and_copy_suffixes_go(self):
+    def test_generic_names_without_a_label_keep_their_name_and_copy_suffixes_go(self):
         write(self.root, "download (3).png", b"1")
         write(self.root, "holiday (1).jpg", b"2")
         p = self.plan()
-        self.assertRegex(self.dest(p, "download (3).png"), r"^Images/Other images/\d{4}-\d{2}-\d{2} download\.png$")
+        self.assertEqual(self.dest(p, "download (3).png"), "Images/Other images/download.png")     # no date for nothing
         self.assertEqual(self.dest(p, "holiday (1).jpg"), "Images/Other images/holiday.jpg")
 
     def test_name_clashes_get_a_number_never_overwrite(self):
@@ -106,7 +106,7 @@ class Planning(Base):
         os.makedirs(os.path.join(self.root, "Documents"))
         write(os.path.join(self.root, "Documents"), "notes.txt", b"existing")
         dests = sorted(m["dest"] for m in self.plan()["moves"])
-        self.assertEqual(dests, ["Documents/notes (2).txt", "Documents/notes (3).txt"])
+        self.assertEqual(dests, ["Documents/notes (1).txt", "Documents/notes (2).txt"])   # the copy never takes the original's name
 
     def test_design_sources_stay_with_their_exports(self):
         write(self.root, "Poster.psd", b"psd")
@@ -648,6 +648,51 @@ class SmarterSorting(unittest.TestCase):
         (j, sim), = ai.nearest([q], refs)
         self.assertEqual(j, 1)
         self.assertGreater(sim, core.LOOKALIKE)
+
+
+class Naming(Base):
+    """new names read like a person wrote them: what it is, then the day it arrived"""
+
+    def test_a_copy_never_takes_the_originals_name(self):
+        write(self.root, "Booking.webp", b"1")
+        write(self.root, "Booking (1).webp", b"22")
+        p = core.make_plan(self.root, use_ai=False)
+        names = {m["src"]: m["dest"].rsplit("/", 1)[1] for m in p["moves"]}
+        self.assertEqual(names, {"Booking.webp": "Booking.webp", "Booking (1).webp": "Booking (1).webp"})
+
+    def test_labelled_names(self):
+        t = time.mktime((2022, 8, 24, 12, 0, 0, 0, 0, -1))
+        self.assertEqual(core.labelled("website screenshot", t, ".jpg"), "Website screenshot, 24 Aug 2022.jpg")
+
+    def test_what_counts_as_a_name_that_says_nothing(self):
+        for stem in ("download (3)", "Untitled design", "Untitled (1600 \u00d7 900px) (1600 \u00d7 600px)", "image0", "copy",
+                     "Untitled-1", "unnamed", "Untitled (1920 x 480 px)"):
+            self.assertTrue(core.generic(stem), stem)
+        for stem in ("IMG_2396", "DSC_0042", "PXL_20230101_120000", "holiday", "tax return 2023", "Booking"):
+            self.assertFalse(core.generic(stem), stem)
+
+    def test_browser_full_page_captures_get_the_sites_name(self):
+        write(self.root, "screencapture-booking-index-en-gb-html-2022-09-24-18_10_12.png", b"x")
+        dest = core.make_plan(self.root, use_ai=False)["moves"][0]["dest"]
+        self.assertRegex(dest, r"/Booking screenshot, \d{1,2} \w{3} \d{4}\.png$")
+
+    def test_image_labels(self):
+        lab = core.image_label
+        self.assertEqual(lab({"subject": "zombie", "subject_conf": 0.43}, "Images/Characters & avatars"), "zombie character")
+        self.assertEqual(lab({"subject": "jacket", "subject_conf": 0.29}, "Images/Characters & avatars"), "character")
+        self.assertEqual(lab({"subject": "thumbnail", "subject_conf": 0.9}, "Images/Memes"), "meme")
+        self.assertEqual(lab({"subject": "invoice", "subject_conf": 0.41}, "Images/Documents & receipts"), "invoice photo")
+        self.assertEqual(lab({"subject": "money", "subject_conf": 0.85}, "Images/Other images"), "money")
+        self.assertEqual(core.an("artwork"), "an artwork")
+
+    def test_design_project_files_keep_matching_names(self):
+        moves = [{"src": "Untitled-1.psd", "dest": "Design/Photoshop/Untitled-1.psd"},
+                 {"src": "Untitled-1.png", "dest": "Images/Memes/Meme, 29 Oct 2022.png"}]
+        for m in moves:
+            m.update(why="", unsure=False)
+        core.group_projects(moves, self.root)
+        self.assertEqual([m["dest"] for m in moves],
+                         ["Design projects/Untitled-1/Untitled-1.psd", "Design projects/Untitled-1/Untitled-1.png"])
 
 
 if __name__ == "__main__":
