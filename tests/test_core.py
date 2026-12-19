@@ -1,0 +1,282 @@
+"""Safety tests for Mise's core. No AI models needed: run with  python -m unittest discover tests"""
+import json
+import os
+import shutil
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from mise import core
+
+
+def write(root, name, data=b"x", age_days=0):
+    p = os.path.join(root, name)
+    with open(p, "wb") as f:
+        f.write(data)
+    t = time.time() - age_days * 86400
+    os.utime(p, (t, t))
+    return p
+
+
+def read_bytes(p):
+    with open(p, "rb") as f:
+        return f.read()
+
+
+def snapshot(root):
+    out = {}
+    for dp, _, fn in os.walk(root):
+        for f in fn:
+            p = os.path.join(dp, f)
+            out[os.path.relpath(p, root)] = read_bytes(p)
+    return out
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="mise-test-")
+        self.root = os.path.join(self.tmp, "Downloads")
+        os.makedirs(self.root)
+        self.hist = mock.patch.object(core, "HISTORY", os.path.join(self.tmp, "history"))
+        self.hist.start()
+
+    def tearDown(self):
+        self.hist.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def plan(self):
+        return core.make_plan(self.root, use_ai=False)
+
+    def dest(self, plan, src):
+        return next(m["dest"] for m in plan["moves"] if m["src"] == src)
+
+
+class Planning(Base):
+    def test_sorts_by_type_and_changes_nothing(self):
+        write(self.root, "report.pdf", b"pdf")
+        write(self.root, "song.mp3", b"mp3")
+        write(self.root, "setup.exe", b"exe")
+        before = snapshot(self.root)
+        p = self.plan()
+        self.assertEqual(snapshot(self.root), before, "planning must not touch the disk")
+        self.assertEqual(self.dest(p, "report.pdf"), "Documents/report.pdf")
+        self.assertEqual(self.dest(p, "song.mp3"), "Audio/song.mp3")
+        self.assertEqual(self.dest(p, "setup.exe"), "Installers/setup.exe")
+
+    def test_only_loose_files_and_skips_hidden_and_system(self):
+        os.makedirs(os.path.join(self.root, "Already sorted"))
+        write(os.path.join(self.root, "Already sorted"), "keep.pdf")
+        write(self.root, "desktop.ini")
+        write(self.root, ".hidden")
+        write(self.root, "~$lockfile.docx")
+        write(self.root, "a.txt")
+        self.assertEqual([m["src"] for m in self.plan()["moves"]], ["a.txt"])
+
+    def test_duplicates_keep_the_oldest_original(self):
+        write(self.root, "photo.png", b"same", age_days=5)
+        write(self.root, "photo (1).png", b"same", age_days=1)
+        p = self.plan()
+        self.assertTrue(self.dest(p, "photo (1).png").startswith("_Duplicates/"))
+        self.assertFalse(self.dest(p, "photo.png").startswith("_Duplicates/"))
+
+    def test_duplicate_tie_prefers_the_clean_name(self):
+        a = write(self.root, "logo (1).png", b"same")
+        b = write(self.root, "logo.png", b"same")
+        t = os.path.getmtime(a)
+        os.utime(b, (t, t))
+        p = self.plan()
+        self.assertTrue(self.dest(p, "logo (1).png").startswith("_Duplicates/"))
+
+    def test_same_size_different_content_is_not_a_duplicate(self):
+        write(self.root, "a.txt", b"aaaa")
+        write(self.root, "b.txt", b"bbbb")
+        self.assertFalse(any(m["dest"].startswith("_Duplicates") for m in self.plan()["moves"]))
+
+    def test_generic_names_get_a_date_and_copy_suffixes_go(self):
+        write(self.root, "download (3).png", b"1")
+        write(self.root, "holiday (1).jpg", b"2")
+        p = self.plan()
+        self.assertRegex(self.dest(p, "download (3).png"), r"^Images/Other images/\d{4}-\d{2}-\d{2} download\.png$")
+        self.assertEqual(self.dest(p, "holiday (1).jpg"), "Images/Other images/holiday.jpg")
+
+    def test_name_clashes_get_a_number_never_overwrite(self):
+        write(self.root, "notes.txt", b"1")
+        write(self.root, "notes (1).txt", b"2")
+        os.makedirs(os.path.join(self.root, "Documents"))
+        write(os.path.join(self.root, "Documents"), "notes.txt", b"existing")
+        dests = sorted(m["dest"] for m in self.plan()["moves"])
+        self.assertEqual(dests, ["Documents/notes (2).txt", "Documents/notes (3).txt"])
+
+    def test_design_sources_stay_with_their_exports(self):
+        write(self.root, "Poster.psd", b"psd")
+        write(self.root, "Poster.png", b"png")
+        write(self.root, "Poster.jpg.png", b"png2")
+        write(self.root, "other.png", b"o")
+        p = self.plan()
+        for f in ("Poster.psd", "Poster.png", "Poster.jpg.png"):
+            self.assertTrue(self.dest(p, f).startswith("Design projects/Poster/"), f)
+        self.assertEqual(self.dest(p, "other.png"), "Images/Other images/other.png")
+
+    def test_project_folder_names_are_windows_safe(self):
+        write(self.root, "ido pass .prproj", b"p")
+        write(self.root, "ido pass .mp4", b"v")
+        p = self.plan()
+        self.assertIsNone(core.bad_dest(self.dest(p, "ido pass .prproj")))
+
+    def test_screenshots_by_name(self):
+        write(self.root, "Screenshot 2026-01-01 120000.png", b"s")
+        self.assertTrue(self.dest(self.plan(), "Screenshot 2026-01-01 120000.png").startswith("Images/Screenshots/"))
+
+
+class SafeNames(unittest.TestCase):
+    def test_bad_destinations_are_rejected(self):
+        for d in ["", "file.txt", "../escape/file.txt", "Docs/../../x.txt", "C:/Windows/x.txt", "/abs/x.txt",
+                  "Docs /x.txt", "Docs./x.txt", "Do<cs/x.txt", "CON/x.txt", "Docs//x.txt", "Docs/nul.txt"]:
+            self.assertIsNotNone(core.bad_dest(d), d)
+
+    def test_good_destinations_pass(self):
+        for d in ["Documents/a.pdf", "Images/Logos & icons/logo.png", "Uni/Year 2/essay (2).docx"]:
+            self.assertIsNone(core.bad_dest(d), d)
+
+    def test_safe_part(self):
+        self.assertEqual(core.safe_part('  my: "draft"?. '), "my draft")
+        self.assertEqual(core.safe_part("aux"), "Untitled")
+        self.assertEqual(core.safe_part("..."), "Untitled")
+
+
+class ApplyAndUndo(Base):
+    def fill(self):
+        write(self.root, "a.pdf", b"a", 3)
+        write(self.root, "b.png", b"b", 2)
+        write(self.root, "b (1).png", b"b", 1)
+        write(self.root, "download.zip", b"z", 1)
+        write(self.root, "Logo.psd", b"p")
+        write(self.root, "Logo.png", b"l")
+
+    def test_round_trip_restores_everything_exactly(self):
+        self.fill()
+        before = snapshot(self.root)
+        r = core.apply(self.root, self.plan()["moves"])
+        self.assertEqual(len(r["done"]), 6)
+        self.assertFalse(any(os.path.isfile(os.path.join(self.root, f)) for f in before), "files should have moved")
+        self.assertEqual(sorted(snapshot(self.root).values()), sorted(before.values()), "no content lost or changed")
+        res = core.undo(r["id"])
+        self.assertEqual(res["restored"], 6)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual([e.name for e in os.scandir(self.root) if e.is_dir()], [], "created folders are removed")
+
+    def test_undo_keeps_folders_that_hold_other_files(self):
+        os.makedirs(os.path.join(self.root, "Documents"))
+        write(os.path.join(self.root, "Documents"), "mine.pdf", b"m")
+        write(self.root, "new.pdf", b"n")
+        r = core.apply(self.root, self.plan()["moves"])
+        core.undo(r["id"])
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "Documents", "mine.pdf")))
+
+    def test_undo_twice_is_refused(self):
+        write(self.root, "a.pdf")
+        r = core.apply(self.root, self.plan()["moves"])
+        core.undo(r["id"])
+        with self.assertRaises(core.SortError):
+            core.undo(r["id"])
+
+    def test_undo_never_overwrites_a_file_put_back_by_hand(self):
+        write(self.root, "a.pdf", b"original")
+        r = core.apply(self.root, self.plan()["moves"])
+        write(self.root, "a.pdf", b"new file with the same name")
+        res = core.undo(r["id"])
+        self.assertEqual(res["skipped"], ["a.pdf"])
+        self.assertEqual(read_bytes(os.path.join(self.root, "a.pdf")), b"new file with the same name")
+        self.assertEqual(read_bytes(os.path.join(self.root, "Documents", "a.pdf")), b"original")
+
+    def test_refuses_if_a_file_changed_since_the_scan(self):
+        write(self.root, "a.pdf", b"one")
+        p = self.plan()
+        write(self.root, "a.pdf", b"changed!")
+        before = snapshot(self.root)
+        with self.assertRaises(core.SortError):
+            core.apply(self.root, p["moves"])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_refuses_if_destination_appeared(self):
+        write(self.root, "a.pdf", b"one")
+        p = self.plan()
+        os.makedirs(os.path.join(self.root, "Documents"))
+        write(os.path.join(self.root, "Documents"), "a.pdf", b"someone else's")
+        with self.assertRaises(core.SortError):
+            core.apply(self.root, p["moves"])
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "a.pdf")))
+
+    def test_refuses_edits_that_escape_or_collide(self):
+        write(self.root, "a.pdf", b"a")
+        write(self.root, "b.pdf", b"b")
+        for bad in ("../outside/a.pdf", "C:/Windows/a.pdf", "Docs /a.pdf"):
+            moves = self.plan()["moves"]
+            moves[0]["dest"] = bad
+            with self.assertRaises(core.SortError, msg=bad):
+                core.apply(self.root, moves)
+        moves = self.plan()["moves"]
+        moves[1]["dest"] = moves[0]["dest"].upper()
+        with self.assertRaises(core.SortError):
+            core.apply(self.root, moves)
+        self.assertEqual(sorted(os.listdir(self.root)), ["a.pdf", "b.pdf"])
+
+    def test_skipped_files_stay_put(self):
+        write(self.root, "a.pdf")
+        write(self.root, "b.pdf", b"b")
+        moves = self.plan()["moves"]
+        moves[0]["skip"] = True
+        core.apply(self.root, moves)
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "a.pdf")))
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "Documents", "b.pdf")))
+
+    def test_failure_part_way_rolls_everything_back(self):
+        self.fill()
+        before = snapshot(self.root)
+        real, calls = os.rename, []
+
+        def flaky(a, b):
+            calls.append(a)
+            if len(calls) == 4:
+                raise OSError("disk unplugged")
+            return real(a, b)
+        with mock.patch.object(core.os, "rename", side_effect=flaky):
+            with self.assertRaises(core.SortError) as cm:
+                core.apply(self.root, self.plan()["moves"])
+        self.assertIn("put back", str(cm.exception))
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual([e.name for e in os.scandir(self.root) if e.is_dir()], [])
+        self.assertEqual(core.history(self.root), [], "a rolled-back run isn't recorded")
+
+    def test_history_lists_runs_for_a_folder(self):
+        write(self.root, "a.pdf")
+        r = core.apply(self.root, self.plan()["moves"])
+        h = core.history(self.root)
+        self.assertEqual([x["id"] for x in h], [r["id"]])
+        self.assertEqual(core.read_json(os.path.join(core.HISTORY, r["id"] + ".json"))["done"][0]["src"], "a.pdf")
+
+
+class Learning(Base):
+    def test_only_real_corrections_are_learned(self):
+        moves = [
+            {"src": "a.png", "dest": "Images/Photos/a.png", "proposed": "Images/Other images/a.png", "kind": "image",
+             "emb": [0.1, 0.2], "size": 1},
+            {"src": "b.png", "dest": "Images/Memes/b.png", "proposed": "Images/Memes/b.png", "kind": "image", "emb": [0.3], "size": 1},
+            {"src": "c.png", "dest": "Images/Memes/renamed.png", "proposed": "Images/Memes/c.png", "kind": "image", "emb": [0.3], "size": 1},
+            {"src": "d.zip", "dest": "Stuff/d.zip", "proposed": "Archives/d.zip", "kind": "type", "size": 1},
+            {"src": "e.png", "dest": "Uni/e.png", "proposed": "Images/e.png", "kind": "image", "emb": [0.5], "size": 1, "skip": True},
+        ]
+        saved = {}
+        fake = mock.MagicMock()
+        fake.load_memory.return_value = {"image": [], "doc": []}
+        fake.save_memory.side_effect = lambda m: saved.update(m)
+        with mock.patch.dict("sys.modules", {"mise.ai": fake}), mock.patch("mise.ai", fake, create=True):
+            from mise import core as c
+            n = c.learn_from(moves)
+        self.assertEqual(n, 1)
+        self.assertEqual([x["label"] for x in saved["image"]], ["Images/Photos"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,475 @@
+"""Mise core: plan where every loose file in a folder should go, apply it safely, undo it exactly.
+
+Safety rules, enforced here and covered by tests/test_core.py:
+- never deletes and never overwrites anything
+- only moves files into subfolders of the folder being tidied
+- refuses to apply if a file changed since it was planned, or if a destination is invalid or taken
+- if anything fails part-way, every move already made is rolled back
+- every applied run is logged in ~/.mise/history and can be undone
+"""
+import hashlib
+import json
+import os
+import re
+import struct
+import time
+from collections import defaultdict
+
+HOME = os.path.join(os.path.expanduser("~"), ".mise")
+HISTORY = os.path.join(HOME, "history")
+
+TYPES = {
+    "Images": ".png .jpg .jpeg .jpg_small .webp .gif .heic .bmp .tif .tiff .svg",
+    "Design/Photoshop": ".psd .psb",
+    "Design/After Effects": ".aep .aet",
+    "Design/Premiere": ".prproj",
+    "Design/Illustrator": ".ai .eps",
+    "Design/Figma & XD": ".fig .xd",
+    "3D": ".blend .fbx .obj .stl .glb",
+    "Videos": ".mp4 .mov .mkv .avi .webm .m4v",
+    "Audio": ".mp3 .wav .m4a .flac .ogg",
+    "Documents": ".pdf .doc .docx .txt .rtf .odt .md .pages",
+    "Spreadsheets": ".xlsx .xls .csv .ods",
+    "Presentations": ".pptx .ppt .key",
+    "Archives": ".zip .rar .7z .tar .gz",
+    "Installers": ".exe .msi",
+    "Code": ".py .js .ts .html .css .json .ipynb .java .cpp .c .cs",
+    "Shortcuts": ".lnk .url",
+}
+EXT = {e: cat for cat, es in TYPES.items() for e in es.split()}
+SKIP = {"desktop.ini", "thumbs.db", ".ds_store"}
+SOURCES = {".psd", ".psb", ".aep", ".aet", ".prproj", ".ai", ".blend", ".fig", ".xd"}
+DUPLICATES = "_Duplicates"
+SCREEN_SIZES = {(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 720), (1600, 900), (1440, 900),
+                (1680, 1050), (1920, 1200), (2560, 1080), (3440, 1440), (1170, 2532), (1080, 2400), (1080, 1920),
+                (1284, 2778), (1179, 2556), (750, 1334), (828, 1792)}
+GENERIC = re.compile(r"^(download|untitled|image|img|unnamed|file|document|new|copy|copi)([ _-]?\(?\d*\)?)*$", re.I)
+NAME_HINTS = [
+    (r"logo|icon|emblem|favicon", "Images/Logos & icons"),
+    (r"banner|header|thumbnail|thumb|cover|hero", "Images/Thumbnails & banners"),
+    (r"meme", "Images/Memes"),
+    (r"screenshot|screen shot|capture|snip", "Images/Screenshots"),
+    (r"receipt|invoice|ticket|scan", "Images/Documents & receipts"),
+    (r"design|artwork|art\b|poster|flyer|portfolio|mockup|render|concept", "Images/Artwork"),
+]
+CAT_WORD = {"Memes": "meme", "Artwork": "artwork", "Logos & icons": "logo", "Photos": "photo", "Screenshots": "screenshot",
+            "Documents & receipts": "document photo", "Thumbnails & banners": "thumbnail", "Products": "product"}
+RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def read_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+class SortError(Exception):
+    """a plan can't be applied or undone as asked; nothing was changed"""
+
+
+# ---------------------------------------------------------------- small helpers
+def png_size(path):
+    with open(path, "rb") as f:
+        h = f.read(24)
+    return struct.unpack(">II", h[16:24]) if h[:8] == b"\x89PNG\r\n\x1a\n" else None
+
+
+def screen_sized(path):
+    try:
+        wh = png_size(path) if path.lower().endswith(".png") else None
+    except OSError:
+        return False
+    return bool(wh and (wh in SCREEN_SIZES or (wh[1], wh[0]) in SCREEN_SIZES))
+
+
+def jpeg_has_camera_exif(path):
+    """photos from a phone or camera record its make or model (EXIF tags 271/272)"""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            ex = im.getexif()
+            return bool(ex.get(271) or ex.get(272))
+    except ImportError:
+        with open(path, "rb") as f:
+            head = f.read(65536)
+        return head[:2] == b"\xff\xd8" and b"Exif" in head[:2048] and any(t in head for t in (b"\x0f\x01", b"\x01\x0f"))
+    except Exception:
+        return False
+
+
+def image_kind(path, ext):
+    try:
+        if re.match(r"^(screenshot|screen shot|capture|snip)", os.path.basename(path), re.I):
+            return "Screenshots"
+        if ext == ".heic" or (ext in (".jpg", ".jpeg") and jpeg_has_camera_exif(path)):
+            return "Photos"
+        if ext == ".gif":
+            return "GIFs"
+    except OSError:
+        pass
+    return "Other images"
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def safe_part(name, fallback="Untitled"):
+    """one Windows-safe path component: no reserved characters or names, no trailing spaces or dots"""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(name)).strip().rstrip(". ")
+    if not name or name in (".", "..") or name.split(".")[0].lower() in RESERVED:
+        return fallback
+    return name[:120]
+
+
+def bad_dest(dest):
+    """why a planned destination is unacceptable, or None if it's fine"""
+    if not isinstance(dest, str) or not dest:
+        return "empty destination"
+    parts = dest.split("/")
+    if len(parts) < 2:
+        return "destination must be inside a subfolder"
+    if dest.startswith("/") or re.match(r"^[a-zA-Z]:", dest):
+        return "destination must be relative"
+    for p in parts:
+        if p in ("", ".", ".."):
+            return "destination can't contain empty, '.' or '..' parts"
+        if p != safe_part(p, fallback="\0"):
+            return f"'{p}' isn't a valid file or folder name"
+    return None
+
+
+def date_of(mtime):
+    return time.strftime("%Y-%m-%d", time.localtime(mtime))
+
+
+def unique_dest(root, folder, name, taken):
+    dest, n = f"{folder}/{name}", 2
+    while dest.lower() in taken or os.path.exists(os.path.join(root, *dest.split("/"))):
+        b, x = os.path.splitext(name)
+        dest = f"{folder}/{b} ({n}){x}"
+        n += 1
+    return dest
+
+
+def copyish(name):
+    return bool(re.search(r"(\(\d+\)|\bcopy\b|\bcopi\b|-\s*kopie)", os.path.splitext(name)[0], re.I))
+
+
+def base_stem(name):
+    return re.sub(r"\s*\(\d+\)$", "", os.path.splitext(name)[0]).strip()
+
+
+# ---------------------------------------------------------------- planning
+def make_plan(root, progress=None, use_ai=True):
+    """propose a destination for every loose file in root; changes nothing on disk"""
+    root = os.path.abspath(root)
+    if not os.path.isdir(root):
+        raise SortError(f"{root} isn't a folder")
+    say = progress or (lambda stage, done=0, total=0: None)
+    files = sorted((e for e in os.scandir(root) if e.is_file() and e.name.lower() not in SKIP and not e.name.startswith(("~$", "."))),
+                   key=lambda e: e.name.lower())
+    say("Reading files", 0, len(files))
+    by_size = defaultdict(list)
+    for e in files:
+        by_size[e.stat().st_size].append(e)
+    dup_of, hashed = {}, 0
+    for size, group in by_size.items():
+        if len(group) > 1 and size > 0:
+            seen = {}
+            # the original is the oldest copy; on a tie, the one without " (1)" / "copy" in its name
+            for e in sorted(group, key=lambda e: (round(e.stat().st_mtime), copyish(e.name), len(e.name), e.name.lower())):
+                h = sha256(e.path)
+                hashed += 1
+                say("Checking for duplicates", hashed, len(files))
+                if h in seen:
+                    dup_of[e.name] = seen[h]
+                else:
+                    seen[h] = e.name
+    moves, taken = [], set()
+    for e in files:
+        st = e.stat()
+        ext = os.path.splitext(e.name)[1].lower()
+        name = e.name
+        stem = base_stem(name)
+        if GENERIC.match(stem) or not stem:
+            name = f"{date_of(st.st_mtime)} {stem}".strip() + ext
+        elif stem != os.path.splitext(name)[0]:
+            name = stem + ext                                                 # drop " (1)" copy suffixes
+        if e.name in dup_of:
+            folder, why, kind = DUPLICATES, f"Exact copy of {dup_of[e.name]}", "duplicate"
+        else:
+            folder, kind = EXT.get(ext, "Other"), "type"
+            why = f"{ext[1:].upper() or 'No extension'} file"
+            if folder == "Images":
+                k = image_kind(e.path, ext)
+                folder = f"Images/{k}"
+                why = {"Screenshots": "Named like a screenshot", "Photos": "Camera photo (has camera data)",
+                       "GIFs": "Animated GIF", "Other images": "Image"}[k]
+        dest = unique_dest(root, folder, name, taken)
+        taken.add(dest.lower())
+        moves.append({"id": len(moves), "src": e.name, "dest": dest, "why": why, "kind": kind,
+                      "size": st.st_size, "mtime": st.st_mtime, "unsure": False})
+    if use_ai:
+        try:
+            add_ai(root, moves, say)
+        except ImportError as err:
+            say(f"AI models unavailable ({err}); sorted by file type only", 0, 0)
+    group_projects(moves)
+    for m in moves:
+        m["proposed"] = m["dest"]
+    say("Done", len(files), len(files))
+    return {"root": root, "created": time.time(), "moves": moves}
+
+
+def add_ai(root, moves, say):
+    """refine image and document folders by looking inside the files; better names for generic files"""
+    from . import ai
+    mem = ai.load_memory()
+    imgs = [m for m in moves if m["dest"].startswith("Images/") and "/GIFs/" not in m["dest"] and "/Photos/" not in m["dest"]]
+    docs = [m for m in moves if m["dest"].startswith("Documents/")]
+    learned_img = ai.learned_classifier(mem["image"])
+    learned_doc = ai.learned_classifier(mem["doc"])
+    if imgs or docs:
+        say("Loading the AI models" if ai.MODELS_READY else "Downloading the AI models (first run only, about 700 MB)", 0, 0)
+        if imgs:
+            ai.clip()
+        if docs:
+            ai.text_model()
+    if imgs:
+        say("Looking at images", 0, len(imgs))
+        embs = ai.image_embeddings([os.path.join(root, m["src"]) for m in imgs],
+                                   progress=lambda n: say("Looking at images", n, len(imgs)))
+        for m, e, r in zip(imgs, embs, ai.classify_images(embs)):
+            if r is None:
+                continue
+            cat, why = m["dest"].rsplit("/", 1)[0], m["why"]
+            learned = False
+            if learned_img is not None:
+                pr = learned_img.predict_proba([e.numpy()])[0]
+                if pr.max() >= 0.6:
+                    cat, why, learned = learned_img.classes_[pr.argmax()], f"Learned from your corrections ({pr.max():.0%})", True
+            hint = next((c for rx, c in NAME_HINTS if re.search(rx, m["src"], re.I)), None)
+            word = CAT_WORD[r["cat"].split("/")[1]]
+            seen = f"{word} of a {r['subject']}" if r["subject"] not in word else word
+            if learned:
+                pass
+            elif "/Screenshots/" in m["dest"]:
+                why = "Named like a screenshot"
+            elif hint:
+                same = hint == r["cat"]
+                cat, why = hint, f"Name says {hint.split('/')[1].lower()}" + (f", and it looks like a {seen}" if same else "")
+            elif r["conf"] >= 0.45:
+                cat, why = r["cat"], f"Looks like a {seen} ({r['conf']:.0%} sure)"
+            elif screen_sized(os.path.join(root, m["src"])) and r["cat"].endswith("Screenshots"):
+                cat, why = "Images/Screenshots", f"Screen-sized, probably a screenshot ({r['conf']:.0%} sure)"
+            else:
+                cat, why = "Images/Other images", f"Not sure: maybe {r['cat'].split('/')[1].lower()} ({r['conf']:.0%})"
+                m["unsure"] = True
+            w = CAT_WORD.get(cat.split("/")[-1], "")
+            retarget(root, moves, m, cat, ai.safe_name(f"{r['subject']} {w}".strip() if r["subject"] not in w else w))
+            m["why"], m["kind"], m["emb"] = why, "image", [round(float(x), 5) for x in e]
+    if docs:
+        say("Reading documents", 0, len(docs))
+        infos, embs = ai.doc_infos([os.path.join(root, m["src"]) for m in docs],
+                                   progress=lambda n: say("Reading documents", n, len(docs)))
+        for m, r, e in zip(docs, infos, embs):
+            if r is None:
+                m["why"] += " with no readable text"
+                continue
+            cat, why = "Documents", f"Not sure: maybe {r['cat'].split('/')[1].lower()} ({r['conf']:.0%})"
+            if learned_doc is not None:
+                pr = learned_doc.predict_proba([e.numpy()])[0]
+                if pr.max() >= 0.6:
+                    cat, why = learned_doc.classes_[pr.argmax()], f"Learned from your corrections ({pr.max():.0%})"
+            if cat == "Documents" and r["conf"] >= 0.35:
+                cat, why = r["cat"], f"Reads like {r['cat'].split('/')[1].lower()} ({r['conf']:.0%} sure)"
+            m["unsure"] = cat == "Documents"
+            retarget(root, moves, m, cat, ai.safe_name(r["title"]))
+            m["why"], m["kind"], m["emb"] = why, "doc", [round(float(x), 5) for x in e]
+
+
+def retarget(root, moves, m, folder, label):
+    """send a planned file to another folder; generic names take the AI's label"""
+    name = m["dest"].rsplit("/", 1)[1]
+    stem, ext = base_stem(m["src"]), os.path.splitext(m["src"])[1]
+    if label and (GENERIC.match(stem) or not stem):
+        name = f"{date_of(m['mtime'])} {label}{ext}"
+    taken = {x["dest"].lower() for x in moves if x is not m}
+    m["dest"] = unique_dest(root, folder, name, taken)
+
+
+def group_projects(moves):
+    """a design source and its exports (logo.psd + logo.png) stay together in one project folder"""
+    def stem(name):
+        b = re.sub(r"\.(jpe?g|png|webp)$", "", os.path.splitext(name)[0], flags=re.I)
+        return re.sub(r"\s*\(\d+\)$", "", b).strip().lower()
+    groups = defaultdict(list)
+    for m in moves:
+        if not m["dest"].startswith(DUPLICATES):
+            groups[stem(m["src"])].append(m)
+    for ms in groups.values():
+        srcs = [m for m in ms if os.path.splitext(m["src"])[1].lower() in SOURCES]
+        if len(ms) > 1 and srcs:
+            folder = "Design projects/" + safe_part(os.path.splitext(srcs[0]["src"])[0], "Untitled project")
+            for m in ms:
+                m["why"] = f"Design project: kept with its {len(ms) - 1} related file{'s' if len(ms) > 2 else ''}"
+                m["dest"] = f"{folder}/{m['dest'].rsplit('/', 1)[1]}"
+                m["unsure"] = False
+
+
+# ---------------------------------------------------------------- applying and undoing
+def _abs(root, rel):
+    return os.path.join(root, *rel.split("/"))
+
+
+def validate(root, moves):
+    """raise SortError if any move is unsafe; returns the moves that will actually happen"""
+    root = os.path.abspath(root)
+    active = [m for m in moves if not m.get("skip")]
+    seen = set()
+    for m in active:
+        src = m["src"]
+        if os.path.basename(src) != src or src in ("", ".", ".."):
+            raise SortError(f"'{src}' isn't a file in this folder")
+        p = os.path.join(root, src)
+        if not os.path.isfile(p):
+            raise SortError(f"'{src}' is no longer in the folder. Scan again.")
+        if os.path.getsize(p) != m["size"] or abs(os.path.getmtime(p) - m["mtime"]) > 2:
+            raise SortError(f"'{src}' changed since the scan. Scan again.")
+        why = bad_dest(m["dest"])
+        if why:
+            raise SortError(f"Can't move '{src}': {why}.")
+        full = os.path.abspath(_abs(root, m["dest"]))
+        if os.path.commonpath([root, full]) != root:
+            raise SortError(f"Can't move '{src}' outside the folder.")
+        if m["dest"].lower() in seen:
+            raise SortError(f"Two files would both become '{m['dest']}'. Rename one of them.")
+        seen.add(m["dest"].lower())
+        if os.path.exists(full):
+            raise SortError(f"'{m['dest']}' already exists. Rename the file or scan again.")
+    return active
+
+
+def apply(root, moves):
+    """move files as planned; all-or-nothing. Returns the history record."""
+    root = os.path.abspath(root)
+    active = validate(root, moves)
+    done, made = [], []
+    try:
+        for m in active:
+            dst = _abs(root, m["dest"])
+            d, new = os.path.dirname(dst), []
+            while not os.path.isdir(d):
+                new.append(d)
+                d = os.path.dirname(d)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            made += reversed(new)
+            os.rename(os.path.join(root, m["src"]), dst)
+            done.append({"src": m["src"], "dest": m["dest"]})
+    except Exception as e:
+        _rollback(root, done, made)
+        raise SortError(f"Stopped after {len(done)} moves ({e}). Everything was put back; nothing changed.") from e
+    record = {"id": time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}", "root": root,
+              "when": time.time(), "done": done, "made": made, "undone": False}
+    os.makedirs(HISTORY, exist_ok=True)
+    with open(os.path.join(HISTORY, record["id"] + ".json"), "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=1)
+    return record
+
+
+def _rollback(root, done, made):
+    back, skipped = 0, []
+    for m in reversed(done):
+        src, dst = _abs(root, m["dest"]), os.path.join(root, m["src"])
+        if os.path.exists(dst) or not os.path.exists(src):
+            skipped.append(m["src"])
+            continue
+        os.rename(src, dst)
+        back += 1
+    for d in reversed(made):                     # only folders Mise created, and only if empty
+        if os.path.isdir(d) and not os.listdir(d):
+            os.rmdir(d)
+    return back, skipped
+
+
+def history(root=None):
+    if not os.path.isdir(HISTORY):
+        return []
+    out = []
+    for f in sorted(os.listdir(HISTORY), reverse=True):
+        if f.endswith(".json"):
+            try:
+                r = read_json(os.path.join(HISTORY, f))
+            except (OSError, ValueError):
+                continue
+            if root is None or os.path.normcase(r["root"]) == os.path.normcase(os.path.abspath(root)):
+                out.append(r)
+    return out
+
+
+def undo(run_id):
+    path = os.path.join(HISTORY, f"{safe_part(run_id)}.json")
+    if not os.path.isfile(path):
+        raise SortError("That run isn't in the history.")
+    r = read_json(path)
+    if r.get("undone"):
+        raise SortError("That run was already undone.")
+    back, skipped = _rollback(r["root"], r["done"], r["made"])
+    r["undone"], r["undone_when"], r["skipped"] = True, time.time(), skipped
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(r, f, indent=1)
+    return {"restored": back, "skipped": skipped, "root": r["root"]}
+
+
+# ---------------------------------------------------------------- learning
+def learn_from(moves):
+    """files you moved to a different folder than proposed become training examples for next time"""
+    fixes = [m for m in moves if not m.get("skip") and m.get("emb") and m["kind"] in ("image", "doc")
+             and m["dest"].rsplit("/", 1)[0] != m["proposed"].rsplit("/", 1)[0]]
+    if not fixes:
+        return 0
+    from . import ai
+    mem = ai.load_memory()
+    for m in fixes:
+        label = m["dest"].rsplit("/", 1)[0]
+        if label.startswith(("Design projects/", DUPLICATES)):
+            continue
+        mem["image" if m["kind"] == "image" else "doc"].append(
+            {"key": f"{m['size']}:{m['src']}", "label": label, "emb": m["emb"], "when": time.time()})
+    ai.save_memory(mem)
+    return len(fixes)
+
+
+def learn_folder(root):
+    """every image/document already sitting in root's subfolders becomes an example of that folder"""
+    from . import ai
+    root = os.path.abspath(root)
+    mem = ai.load_memory()
+    known = {x["key"] for k in mem for x in mem[k]}
+    imgs, docs = [], []
+    for dp, dn, fn in os.walk(root):
+        rel = os.path.relpath(dp, root).replace("\\", "/")
+        if rel == "." or rel.startswith((DUPLICATES, "Design projects")):
+            continue
+        for f in fn:
+            p = os.path.join(dp, f)
+            key, ext = f"{os.path.getsize(p)}:{f}", os.path.splitext(f)[1].lower()
+            if key in known:
+                continue
+            if EXT.get(ext) == "Images":
+                imgs.append((rel, key, p))
+            elif ext in (".pdf", ".docx", ".txt", ".md"):
+                docs.append((rel, key, p))
+    for (rel, key, _), e in zip(imgs, ai.image_embeddings([x[2] for x in imgs])):
+        if e is not None:
+            mem["image"].append({"key": key, "label": rel, "emb": [round(float(v), 5) for v in e], "when": time.time()})
+    _, embs = ai.doc_infos([x[2] for x in docs])
+    for (rel, key, _), e in zip(docs, embs):
+        if e is not None:
+            mem["doc"].append({"key": key, "label": rel, "emb": [round(float(v), 5) for v in e], "when": time.time()})
+    ai.save_memory(mem)
+    return len(mem["image"]), len(mem["doc"])

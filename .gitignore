@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Anything Mise writes about your files lives in ~/.mise, never here, but just in case:
+memory.json
+recent.json
+history/
+preview.html
+.sorter-plan.json
+.sorter-undo.json
+
+# the demo folder is generated, not committed
+demo/Messy Downloads/
