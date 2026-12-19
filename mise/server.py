@@ -23,7 +23,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import core
+from . import apps, core, find, space
 from .core import read_json
 from .eta import Eta, words
 
@@ -323,6 +323,65 @@ def memory_stats():
         return {"examples": 0, "folders": 0}
 
 
+def found_folders(paths):
+    """messy folders the last Space scan noticed, that Mise isn't already looking after"""
+    cfg = load_config()
+    mine = [norm(p) for p in paths]
+    skipped = {norm(p) for p in cfg.get("skipped", [])}
+    out = []
+    for f in space.Scan.found:
+        n = norm(f["path"])
+        if n in skipped or any(n == m or n.startswith(m + os.sep) or m.startswith(n + os.sep) for m in mine):
+            continue
+        if os.path.isdir(f["path"]):
+            out.append(f)
+    return out[:8]
+
+
+_find_due = threading.Event()
+
+
+def find_soon():
+    _find_due.set()
+
+
+def finder():
+    """keep Find's index current: after the first scans, then whenever something changes"""
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetThreadPriority(ctypes.windll.kernel32.GetCurrentThread(), -2)
+        except Exception:
+            pass
+    last = None
+    while True:
+        _find_due.wait(90)
+        _find_due.clear()
+        try:
+            paths = watched()
+            if any(Desk.folders.get(norm(p), {}).get("status") in ("scanning", "queued", None) for p in paths) and last is None:
+                time.sleep(5)
+                _find_due.set()
+                continue
+            sig = [(p, signature(p)) for p in paths]
+            if sig != last:
+                find.build(paths)
+                last = sig
+        except Exception:
+            pass
+
+
+def spacer():
+    """look through every drive once a day, quietly, after the everyday places have had their turn"""
+    fresh = space.load()
+    while True:
+        if not fresh:
+            time.sleep(20)
+            space.scan()
+        time.sleep(3600)
+        fresh = space.Scan.finished and time.time() - space.Scan.finished < space.FRESH
+
+
 def drives():
     if os.name != "nt":
         return ["/"]
@@ -356,30 +415,40 @@ def thumbnail(root, i):
         m = f["plan"]["moves"][i]
         if m.get("cloud"):                    # don't download a cloud-only file for a thumbnail
             return None
-        from PIL import Image
-        try:
-            import pillow_heif
-            pillow_heif.register_heif_opener()
-        except ImportError:
-            pass
-        with Image.open(os.path.join(f["path"], m["src"])) as src:
-            src.seek(0)
-            src.thumbnail((360, 360))
-            im = src.copy()
-        if im.mode in ("RGBA", "LA", "P"):
-            im = im.convert("RGBA")
-            bg = Image.new("RGB", im.size, (255, 255, 255))
-            bg.paste(im, mask=im.split()[-1])
-            im = bg
-        buf = io.BytesIO()
-        im.convert("RGB").save(buf, "JPEG", quality=82)
-        data = buf.getvalue()
+        data = make_thumb(os.path.join(f["path"], m["src"]))
     except Exception:
         data = None
     if len(Desk.thumbs) > 2000:
         Desk.thumbs.clear()
     Desk.thumbs[key] = data
     return data
+
+
+def make_thumb(path):
+    from PIL import Image
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except ImportError:
+        pass
+    with Image.open(path) as src:
+        src.seek(0)
+        src.thumbnail((360, 360))
+        im = src.copy()
+    if im.mode in ("RGBA", "LA", "P"):
+        im = im.convert("RGBA")
+        bg = Image.new("RGB", im.size, (255, 255, 255))
+        bg.paste(im, mask=im.split()[-1])
+        im = bg
+    buf = io.BytesIO()
+    im.convert("RGB").save(buf, "JPEG", quality=82)
+    return buf.getvalue()
+
+
+def found_file(path):
+    """the Find entry for path: only files Find shows can be previewed or opened"""
+    n = os.path.normcase(os.path.abspath(path)) if path else ""
+    return next((f for f in find.Index.files if os.path.normcase(f["path"]) == n), None)
 
 
 def edited_moves(plan, edits, only_sure=False):
@@ -431,8 +500,12 @@ class Handler(BaseHTTPRequestHandler):
             if q.get("t") != TOKEN:
                 return self.fail("not allowed", 403)
             try:
-                data = thumbnail(q.get("root", ""), int(q.get("i", -1)))
-            except (ValueError, IndexError):
+                if "file" in q:
+                    f = found_file(q["file"])
+                    data = make_thumb(f["path"]) if f and f["kind"] == "Images" and not f["cloud"] else None
+                else:
+                    data = thumbnail(q.get("root", ""), int(q.get("i", -1)))
+            except Exception:
                 data = None
             if not data:
                 self.send_response(HTTPStatus.NO_CONTENT)
@@ -455,6 +528,7 @@ class Handler(BaseHTTPRequestHandler):
             mine = {norm(x) for x in paths}
             places = [{"name": os.path.basename(p), "path": p} for p in known_places() if norm(p) not in mine]
             return self.send_json({"folders": folders, "places": places, "memory": memory_stats(), "keep_tidy": keep_tidy()[0],
+                                   "found": found_folders(paths),
                                    "events": [e for e in Desk.events if e["when"] > since], "now": time.time(),
                                    "busy": any(f["status"] in ("scanning", "queued") for f in folders)})
         if u.path == "/api/plan":
@@ -466,6 +540,27 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"runs": [run_summary(r) for r in core.history()[:30]]})
         if u.path == "/api/browse":
             return self.send_json(browse(q.get("path", "")))
+        if u.path == "/api/space":
+            st = space.status()
+            path = q.get("path") or (st["drives"][0]["path"] if st["drives"] else "")
+            top = [{"path": p, "name": os.path.basename(p), "size": s, "why": space.deletable(p)}
+                   for s, p in space.Scan.top[:25] if os.path.exists(p)]
+            return self.send_json({**st, "node": space.node(path) if path else None, "top": top})
+        if u.path == "/api/apps":
+            out = []
+            for a in apps.installed():
+                a = {k: v for k, v in a.items() if k != "cmd"}
+                if not a["size"] and a["location"]:
+                    n = space.node(a["location"])
+                    a["size"], a["measured"] = (n["size"], True) if n else (None, False)
+                out.append(a)
+            out.sort(key=lambda a: (-(a["size"] or 0), a["name"].lower()))
+            return self.send_json({"apps": out})
+        if u.path == "/api/deletable":
+            p = q.get("path", "")
+            return self.send_json({"why": space.deletable(os.path.abspath(p)) if p else "Mise couldn't find that."})
+        if u.path == "/api/find":
+            return self.send_json({"results": find.search(q.get("q", "")), **find.status()})
         self.fail("unknown endpoint", 404)
 
     def do_POST(self):
@@ -556,6 +651,36 @@ class Handler(BaseHTTPRequestHandler):
             if norm(res["root"]) in Desk.folders:
                 enqueue(res["root"], front=True)
             return self.send_json({"ok": True, **res})
+        if path == "/api/space/scan":
+            return self.send_json({"ok": True, "started": space.scan()})
+        if path == "/api/recycle":
+            try:
+                freed = space.recycle(root)
+            except (core.SortError, OSError) as e:
+                return self.fail(str(e), 409)
+            find_soon()
+            return self.send_json({"ok": True, "freed": freed})
+        if path == "/api/uninstall":
+            try:
+                app = apps.uninstall(str(data.get("id", "")))
+            except (LookupError, OSError) as e:
+                return self.fail(str(e), 409)
+            return self.send_json({"ok": True, "name": app["name"]})
+        if path == "/api/store-apps":
+            apps.open_store_apps()
+            return self.send_json({"ok": True})
+        if path == "/api/open-file":                # open a file Find showed, in its usual app
+            f = found_file(root)
+            if not f or f["kind"] in ("Installers", "Code", "Other") or not os.path.isfile(f["path"]):
+                return self.fail("Mise only opens documents, pictures, videos and music. Use Show in folder instead.")
+            os.startfile(f["path"])
+            return self.send_json({"ok": True})
+        if path == "/api/reveal":                   # show a file in Explorer, selected
+            if not os.path.exists(root):
+                return self.fail("That isn't there any more.")
+            if os.name == "nt":
+                subprocess.Popen(["explorer", "/select,", root])
+            return self.send_json({"ok": True})
         if path == "/api/open":
             if not os.path.isdir(root):
                 return self.fail("That folder no longer exists.")
@@ -606,6 +731,9 @@ def serve(port=8765, open_browser=True, app=True):
         sys.exit("No free port found between 8765 and 8784.")
     threading.Thread(target=worker, daemon=True, name="mise-worker").start()
     threading.Thread(target=watcher, daemon=True, name="mise-watcher").start()
+    threading.Thread(target=finder, daemon=True, name="mise-find").start()
+    threading.Thread(target=spacer, daemon=True, name="mise-space").start()
+    find_soon()
     url = f"http://127.0.0.1:{httpd.server_port}/"
     window.mark_running(httpd.server_port)
     print(f"Mise is running at {url}  (close its window or press Ctrl+C to stop)")

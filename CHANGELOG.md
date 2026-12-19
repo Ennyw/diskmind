@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.0 (2026-12-19)
+
+**Find anything, see what's taking up room, and clear it out.**
+
+- **Find:** type what you're looking for in your own words (*bank letter from March*, *cat picture*,
+  *zip from last week*) in the box at the top. Mise searches every place at once by what the AI saw in each
+  file, its name now and before it was tidied, and when it arrived. Kinds of file ("video", "pdf") and
+  times ("last month", "2023") narrow the results. It runs on your PC like everything else.
+- **Mise finds the mess for you:** once a day it looks through every folder on your drives (names and
+  sizes only, in about a minute) and offers folders where you keep a jumble of your own files. Folders
+  inside apps and games are never offered.
+- **Space:** a map of each drive, biggest first, that you can click into, plus the largest files anywhere.
+  Delete moves what you choose to the Recycle Bin after you confirm. Windows, program and app-data folders,
+  anything inside an installed app or game, your everyday places themselves and Mise's own files are refused.
+- **Apps:** every installed app with its size (measured from the drive map when the app doesn't say).
+  Uninstall opens the app's own uninstaller; apps from the Microsoft Store open in Windows Settings.
+- Tidying itself still never deletes anything.
+
 ## 1.3.0 (2026-12-19)
 
 **Nothing to set up. One button.**

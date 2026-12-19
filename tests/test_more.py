@@ -1,0 +1,235 @@
+"""Space, Apps and Find. Nothing here deletes, uninstalls or opens anything for real."""
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from mise import apps, core, find, space
+
+
+def write(path, size=10):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b"x" * size)
+    return path
+
+
+class Space(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="mise-space-")
+        self.keep = mock.patch.object(space, "KEEP", 100)
+        self.keep.start()
+        space.Scan.drives, space.Scan.top, space.Scan.found, space.Scan.stop = {}, [], [], False
+
+    def tearDown(self):
+        self.keep.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def walk(self):
+        heap, found = [], []
+        node, size, count = space._walk(self.tmp, heap, found, [])
+        return node, size, count, heap, found
+
+    def test_sizes_add_up_and_small_things_are_summed(self):
+        write(os.path.join(self.tmp, "big", "a.bin"), 500)
+        write(os.path.join(self.tmp, "big", "b.bin"), 50)
+        write(os.path.join(self.tmp, "tiny", "c.txt"), 20)
+        node, size, count, heap, _ = self.walk()
+        self.assertEqual((size, count), (570, 3))
+        self.assertEqual([d["name"] for d in node["dirs"]], ["big"])          # tiny is under KEEP
+        self.assertEqual(node["small"], 20)
+        self.assertEqual(node["dirs"][0]["files"][0]["name"], "a.bin")
+        self.assertEqual([os.path.basename(p) for _, p in heap], ["a.bin"])
+
+    @unittest.skipUnless(os.name == "nt", "junctions are a Windows thing")
+    def test_a_junction_is_not_counted_twice(self):
+        write(os.path.join(self.tmp, "real", "a.bin"), 500)
+        subprocess.run(["cmd", "/c", "mklink", "/J", os.path.join(self.tmp, "link"), os.path.join(self.tmp, "real")],
+                       check=True, capture_output=True)
+        _, size, count, _, _ = self.walk()
+        self.assertEqual((size, count), (500, 1))
+
+    def test_a_mixed_folder_of_your_own_files_is_found(self):
+        mess = os.path.join(self.tmp, "Stuff")
+        for i in range(8):
+            write(os.path.join(mess, f"p{i}.jpg"))
+            write(os.path.join(mess, f"d{i}.pdf"))
+        _, _, _, _, found = self.walk()
+        self.assertEqual([f["path"] for f in found], [mess])
+
+    def test_one_kind_of_file_is_an_album_not_a_mess(self):
+        for i in range(30):
+            write(os.path.join(self.tmp, "Holiday", f"p{i}.jpg"))
+        self.assertEqual(self.walk()[4], [])
+
+    def test_folders_inside_an_app_are_never_offered(self):
+        game = os.path.join(self.tmp, "Game")
+        write(os.path.join(game, "engine.dll"))
+        for i in range(8):
+            write(os.path.join(game, "art", f"p{i}.png"))
+            write(os.path.join(game, "art", f"d{i}.pdf"))
+            write(os.path.join(self.tmp, "steamapps", "x", f"p{i}.png"))
+            write(os.path.join(self.tmp, "steamapps", "x", f"d{i}.pdf"))
+        self.assertEqual(self.walk()[4], [])
+
+    def test_node_and_forgetting_a_deleted_file(self):
+        write(os.path.join(self.tmp, "big", "a.bin"), 500)
+        write(os.path.join(self.tmp, "big", "b.bin"), 300)
+        node, _, _, heap, _ = self.walk()
+        root = self.tmp + os.sep
+        space.Scan.drives, space.Scan.top = {root: node}, sorted(heap, reverse=True)
+        n = space.node(os.path.join(self.tmp, "big"))
+        self.assertEqual([k["name"] for k in n["kids"]], ["a.bin", "b.bin"])
+        self.assertEqual(n["crumbs"][-1]["name"], "big")
+        space._forget(os.path.join(self.tmp, "big", "a.bin"), 500)
+        self.assertEqual(space.node(os.path.join(self.tmp, "big"))["size"], 300)
+        self.assertEqual(space.Scan.drives[root]["size"], 300)
+        self.assertNotIn("a.bin", [os.path.basename(p) for _, p in space.Scan.top])
+
+
+class Deleting(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="mise-del-")
+        self.tops = mock.patch.object(space, "system_tops", lambda: [])     # the temp folder lives in AppData
+        self.tops.start()
+
+    def tearDown(self):
+        self.tops.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_refuses_what_would_hurt(self):
+        home = os.path.expanduser("~")
+        self.assertIn("whole drive", space.deletable(os.path.splitdrive(home)[0] + "\\"))
+        self.assertIn("user folder", space.deletable(home))
+        self.assertIn("Your own files", space.deletable(os.path.dirname(home)))
+        self.assertIn("isn't there", space.deletable(os.path.join(self.tmp, "nope")))
+        self.assertIn("Mise needs", space.deletable(core.HOME) if os.path.exists(core.HOME) else "Mise needs")
+
+    def test_refuses_windows_and_program_folders(self):
+        self.tops.stop()
+        try:
+            win = os.environ.get("SystemRoot")
+            if win:
+                self.assertIn("uninstall", space.deletable(os.path.join(win, "notepad.exe")))
+        finally:
+            self.tops.start()
+
+    def test_refuses_part_of_an_app_or_game(self):
+        game = os.path.join(self.tmp, "MyGame")
+        write(os.path.join(game, "engine.dll"))
+        data = write(os.path.join(game, "data", "level1.pak"), 100)
+        other = write(os.path.join(game, "data", "readme.txt"), 100)
+        self.assertIn("installed app or game", space.deletable(data))
+        self.assertIn("installed app or game", space.deletable(other))
+
+    def test_an_everyday_place_itself_is_refused(self):
+        from mise import server
+        place = os.path.join(self.tmp, "Downloads")
+        os.makedirs(place)
+        with mock.patch.object(server, "known_places", lambda: [place]):
+            self.assertIn("everyday places", space.deletable(place))
+            self.assertIn("everyday places", space.deletable(self.tmp))
+            self.assertIsNone(space.deletable(write(os.path.join(place, "old.zip"))))
+
+    def test_recycle_goes_through_the_bin_and_updates_the_map(self):
+        f = write(os.path.join(self.tmp, "old.iso"), 300)
+        with mock.patch.object(space, "_recycle", side_effect=lambda p: os.remove(p)) as bin_, \
+                mock.patch.object(space, "save"), mock.patch.object(space, "part_of_app", lambda p: None):  # Temp holds program files
+            space.recycle(f)
+        bin_.assert_called_once_with(f)
+        self.assertFalse(os.path.exists(f))
+
+    def test_nothing_is_touched_when_refused(self):
+        game = os.path.join(self.tmp, "G")
+        write(os.path.join(game, "x.dll"))
+        f = write(os.path.join(game, "big.pak"), 300)
+        with mock.patch.object(space, "_recycle") as bin_:
+            with self.assertRaises(core.SortError):
+                space.recycle(f)
+        bin_.assert_not_called()
+        self.assertTrue(os.path.exists(f))
+
+
+class Apps(unittest.TestCase):
+    def test_reads_uninstall_commands_like_windows(self):
+        self.assertEqual(apps.split_command('"C:\\Program Files\\App\\unins000.exe" /SILENT'),
+                         ("C:\\Program Files\\App\\unins000.exe", "/SILENT"))
+        self.assertEqual(apps.split_command("C:\\Apps\\Tool\\uninstall.exe --remove"), ("C:\\Apps\\Tool\\uninstall.exe", "--remove"))
+        self.assertEqual(apps.split_command("C:\\Program Files\\Old App\\uninst.exe"), ("C:\\Program Files\\Old App\\uninst.exe", ""))
+
+    def test_windows_installer_apps_get_remove_not_repair(self):
+        g = "{40A5C2D7-B73F-3683-AD00-4B6A1B2C3D4E}"
+        self.assertEqual(apps.split_command(f"MsiExec.exe /I{g}", msi=True), ("msiexec.exe", f"/X{g}"))
+        self.assertEqual(apps.split_command(f"MsiExec.exe /X{g}"), ("msiexec.exe", f"/X{g}"))
+
+    def test_uninstall_starts_only_the_chosen_apps_own_uninstaller(self):
+        app = {"id": "abc", "name": "Thing", "cmd": '"C:\\T\\unins000.exe"', "msi": False}
+        with mock.patch.object(apps, "installed", lambda: [app]), \
+                mock.patch("ctypes.windll.shell32.ShellExecuteW", return_value=42) as run:
+            apps.uninstall("abc")
+        run.assert_called_once_with(None, "open", "C:\\T\\unins000.exe", None, None, 1)
+        with mock.patch.object(apps, "installed", lambda: [app]):
+            with self.assertRaises(LookupError):
+                apps.uninstall("not-an-app")
+
+    @unittest.skipUnless(os.name == "nt", "the list comes from the Windows registry")
+    def test_the_list_reads(self):
+        for a in apps.installed():
+            self.assertTrue(a["name"] and a["cmd"] and a["id"])
+
+
+class Find(unittest.TestCase):
+    def setUp(self):
+        now = time.time()
+        f = lambda name, kind, days, **kw: {"path": "C:\\x\\" + name, "name": name, "where": "Downloads", "size": 1,
+                                            "mtime": now - days * 86400, "kind": kind, "cloud": False, "was": None,
+                                            "moved": None, "label": None, **kw}
+        self.files = [
+            f("Zombie character, 24 Sep 2022.png", "Images", 3, was="download (3).png", label="Looks like a zombie character"),
+            f("Booking.pdf", "Documents", 40, label="Hotel booking confirmation. Check-in 3pm"),
+            f("holiday.mp4", "Videos", 2),
+            f("notes.txt", "Documents", 400),
+        ]
+        self.patch = mock.patch.multiple(find.Index, files=self.files, emb=None)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+
+    def names(self, q):
+        return [r["name"] for r in find.search(q)]
+
+    def test_words_find_what_the_ai_saw_and_the_old_name(self):
+        self.assertEqual(self.names("zombie"), ["Zombie character, 24 Sep 2022.png"])
+        self.assertEqual(self.names("download (3)"), ["Zombie character, 24 Sep 2022.png"])
+        self.assertEqual(self.names("hotel booking"), ["Booking.pdf"])
+
+    def test_a_kind_of_file_means_only_that_kind(self):
+        self.assertEqual(self.names("video"), ["holiday.mp4"])
+        self.assertEqual(self.names("zombie video"), [])
+
+    def test_a_time_filters(self):
+        self.assertEqual(self.names("documents from this year") if time.localtime().tm_yday > 45 else ["Booking.pdf"], ["Booking.pdf"])
+        self.assertEqual(self.names("this week"), ["holiday.mp4", "Zombie character, 24 Sep 2022.png"])
+
+    def test_the_reason_says_what_it_was_called(self):
+        r = find.search("zombie")[0]
+        self.assertIn("Was called download (3).png", r["why"])
+        self.assertIn("zombie character", r["why"])
+
+    def test_reading_times(self):
+        import datetime as dt
+        now = dt.datetime(2026, 12, 19, 15, 0)
+        a, b, _ = find._when("receipt from march", now)
+        self.assertEqual((dt.datetime.fromtimestamp(a).month, dt.datetime.fromtimestamp(a).year), (3, 2026))
+        a, b, _ = find._when("photos from 2023", now)
+        self.assertEqual(dt.datetime.fromtimestamp(a).year, 2023)
+        self.assertIsNone(find._when("may i find my cv", now))
+        self.assertIsNone(find._when("cat picture", now))
+
+
+if __name__ == "__main__":
+    unittest.main()

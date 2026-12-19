@@ -15,6 +15,18 @@
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#folder"/></svg>
       <span>Mise</span>
     </div>
+    <div class="mid">
+      <nav class="tabs" aria-label="Sections">
+        <button type="button" class="tab" data-view="tidy" aria-current="true">Tidy</button>
+        <button type="button" class="tab" data-view="space">Space</button>
+        <button type="button" class="tab" data-view="apps">Apps</button>
+      </nav>
+      <label class="search">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.8 14.6a5.8 5.8 0 1 0 0-11.6 5.8 5.8 0 0 0 0 11.6zM13 13l4 4"/></svg>
+        <span class="sr-only">Find a file</span>
+        <input id="find" type="search" autocomplete="off" spellcheck="false" placeholder="Find a file, like &quot;bank letter from March&quot;">
+      </label>
+    </div>
     <div class="top-right">
       <p class="status" id="side-status" aria-live="polite"></p>
       <button type="button" class="circle" id="open-history" aria-label="History" title="History">
@@ -73,6 +85,17 @@
     <p class="dlg-sub">Everything Mise has tidied, by you or by Keep it tidy. Undo puts each file back exactly where it was.</p>
     <ul class="runs" id="history-list"></ul>
     <div class="dlg-actions"><span class="grow"></span><button value="close" class="btn ghost">Done</button></div>
+  </form>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <form method="dialog" class="dlg">
+    <h2 id="confirm-title"></h2>
+    <p class="dlg-sub" id="confirm-text"></p>
+    <div class="dlg-actions"><span class="grow"></span>
+      <button value="cancel" class="btn ghost">Cancel</button>
+      <button value="ok" class="btn primary" id="confirm-ok"></button>
+    </div>
   </form>
 </dialog>
 

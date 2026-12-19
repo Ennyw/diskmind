@@ -38,7 +38,11 @@ Your Downloads folder is a pile because sorting it is boring, and file-type rule
 | **Names things properly** | `download (2).png` becomes `Website screenshot, 14 Dec 2026.png`. `document (3).pdf` becomes `Train ticket, 5 Dec 2026.pdf`. Good names, and camera names like `IMG_1234`, are left alone. |
 | **One button** | Every loose file on your PC, in one place. *Tidy everything* puts away the ones Mise is sure about; the rest wait for you, with its three best guesses as one-click answers. |
 | **Keep it tidy** | One switch. From then on, new files Mise is sure about put themselves away. Files that were already there wait for you. |
-| **Can't lose a file** | It never deletes or overwrites, records every tidy before the first move, and undoes anything, even after a crash. [Details below.](#built-so-it-cant-lose-a-file) |
+| **Find anything** | Type what you're looking for in your own words: *bank letter from March*, *cat picture*, *the zip I downloaded last week*. Mise searches every place at once by what's inside each file, what it was called before it was tidied, and when it arrived. |
+| **Finds the mess for you** | It looks through every folder on your drives and offers the ones where you keep a jumble of your own files. Folders inside apps and games are never offered. |
+| **Space** | A map of every drive: the biggest folders and files as blocks you can click into, plus the largest files anywhere. Delete what you don't need, straight to the Recycle Bin. |
+| **Apps** | Every installed app, biggest first, with its real size. Uninstall opens the app's own uninstaller, the same one Windows uses. |
+| **Can't lose a file** | Tidying never deletes or overwrites, records every tidy before the first move, and undoes anything, even after a crash. [Details below.](#built-so-it-cant-lose-a-file) |
 
 ## How the AI works
 
@@ -80,7 +84,8 @@ On a real 244-file, 1.2 GB desktop folder, Mise sorted everything into 60 folder
 
 | Mise will never | Because |
 |---|---|
-| Delete anything | Duplicates go to a drawer you check yourself |
+| Delete anything by itself | Tidying never deletes: duplicates go to a drawer you check yourself. In Space, only what you choose is deleted, after you confirm, and it goes to the Recycle Bin so you can put it back |
+| Delete what Windows or an app needs | Space refuses Windows, Program Files and app-data folders, anything inside an installed app or game, your everyday places themselves and Mise's own files. Apps are removed only by their own uninstaller |
 | Overwrite anything | Clashing names get a number: `notes (2).txt` |
 | Move a file you didn't approve | Nothing moves until you click Tidy, unless you turned on Keep it tidy, and even then only new files it's sure about that have sat untouched for 45 seconds |
 | Leave a half-finished mess | The undo record is written before the first file moves, so even a crash or power cut can be undone. If a move fails during a tidy you started, everything already moved goes back |
@@ -89,13 +94,13 @@ On a real 244-file, 1.2 GB desktop folder, Mise sorted everything into 60 folder
 | Touch what isn't loose | Folders, shortcuts, hidden and system files, and downloads still in progress stay where they are |
 | Break Windows or a program | It refuses Windows, Program Files and app-data folders, the top of your Windows drive, program folders and code projects, and keeps every new path short enough for Windows |
 | Download your cloud files | Files that live only in OneDrive are sorted by type without being opened |
-| Send your files anywhere | The models run on your PC. Mise makes no network requests and has no analytics |
+| Send your files anywhere | The models run on your PC, and Find searches on your PC too. Mise makes no network requests and has no analytics |
 
 Every tidy is in History with an Undo button. These rules are covered by [the tests](tests/test_core.py), including ones that simulate a crash mid-tidy and a file locked by another program, and every release is tested by installing it, sorting made-up files with the AI, undoing, and uninstalling. Mise has also planned every folder on a whole PC, 2.5 million files in 287,000 folders, without one clash or overwrite.
 
 ## Install
 
-**Windows 10 or 11 (64-bit):** download [**Mise-Setup.exe**](https://github.com/Ennyw/mise/releases/latest/download/Mise-Setup.exe) (about 270 MB) and run it. It installs for you only, without asking for admin rights, and adds Mise to the Start Menu. Mise opens straight away and starts reading Downloads and Desktop. Reading changes nothing.
+**Windows 10 or 11 (64-bit):** download [**Mise-Setup.exe**](https://github.com/Ennyw/mise/releases/latest/download/Mise-Setup.exe) (about 270 MB) and run it. It installs for you only, without asking for admin rights, and adds Mise to the Start Menu. Mise opens straight away and starts reading your Desktop, Downloads, Documents, Pictures, Videos and Music. Reading changes nothing.
 
 Mise isn't code-signed yet, so Windows SmartScreen may say it "protected your PC". Choose **More info**, then **Run anyway**. Each release lists SHA-256 checksums so you can check your download.
 

@@ -7,7 +7,7 @@ a = Analysis(
     [ROOT + "/packaging/mise_app.py"],
     pathex=[ROOT],
     datas=[(ROOT + "/mise/web", "mise/web")] + collect_data_files("docx"),
-    hiddenimports=["mise.server", "mise.window", "mise.ai", "mise.selftest", "onnxruntime", "tokenizers",
+    hiddenimports=["mise.server", "mise.window", "mise.ai", "mise.selftest", "mise.space", "mise.find", "mise.apps", "onnxruntime", "tokenizers",
                    "pillow_heif", "pypdf", "docx"],
     excludes=["torch", "transformers", "sklearn", "scipy", "tensorflow", "matplotlib", "pandas", "tkinter"],
     noarchive=False,

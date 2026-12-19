@@ -34,7 +34,7 @@ const fileOf = (d) => d.slice(d.lastIndexOf("/") + 1);
 const extOf = (n) => { const i = n.lastIndexOf("."); return i > 0 ? n.slice(i) : ""; };
 const leaf = (f) => (f === "_Duplicates" ? "Duplicates" : f.split("/").pop());
 const pretty = (f) => (f === "_Duplicates" ? "Duplicates" : f.replace(/\//g, " / "));
-const mb = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
+const mb = (b) => (!b ? "Empty" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
 const safePart = (s) => s.replace(/[<>:"\\|?*\x00-\x1f]/g, "").trim().replace(/[. ]+$/, "");
 const thumbUrl = (root, i) => `/api/thumb?root=${encodeURIComponent(root)}&i=${i}&t=${encodeURIComponent(TOKEN)}`;
 const IMG = /^(PNG|JPE?G|JPG_SMALL|WEBP|GIF|BMP|HEIC|TIFF?|PSD)$/;
@@ -80,7 +80,7 @@ const S = {
   desk: null, since: Date.now() / 1000,
   root: null,                              // the place on screen; null is the home screen
   moves: null, scanned: null,             // its plan, and which scan it came from
-  dirty: false, open: new Set(), busy: false,
+  dirty: false, open: new Set(), busy: false, view: "tidy",
 };
 const current = () => S.desk && S.desk.folders.find((f) => f.path === S.root);
 const list = (xs) => (xs.length <= 1 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
@@ -125,6 +125,7 @@ function select(path, quiet = false) {
 
 // ---------------------------------------------------------------- main
 async function syncMain() {
+  if (S.view !== "tidy") return;
   const f = current();
   if (!f) return renderHome();
   if (f.status === "ready" && f.scanned !== S.scanned && !S.dirty && !S.busy) {
@@ -154,6 +155,7 @@ const ICON = {
 const two = (n) => String(n).padStart(2, "0");
 
 function renderMain() {
+  if (S.view !== "tidy") return;
   const f = current();
   if (!f) return renderHome(true);
   S.drawn = JSON.stringify([f.path, f.status, f.stage, f.done, f.total, f.left, f.error, S.desk.keep_tidy, S.scanned, S.moves && S.moves.length,
@@ -320,7 +322,7 @@ function renderHome(force = false) {
   const d = S.desk;
   if (!d) return;
   const fs = d.folders;
-  const key = JSON.stringify(["home", d.keep_tidy, S.busy, fs.map((f) => [f.path, f.status, f.loose, f.sure, f.unsure, f.done, f.total, f.left, f.error, f.created])]);
+  const key = JSON.stringify(["home", d.keep_tidy, S.busy, (d.found || []).map((x) => x.path), fs.map((f) => [f.path, f.status, f.loose, f.sure, f.unsure, f.done, f.total, f.left, f.error, f.created])]);
   if (!force && S.drawn === key) return;
   S.drawn = key;
   const looking = fs.filter(busyF), ready = fs.filter((f) => f.loose);
@@ -381,8 +383,16 @@ function renderHome(force = false) {
     h("section", { class: "drawers-sec" },
       h("h2", { class: "sec-title" }, "Places", h("span", { class: "aside" }, "Open one to see where each file is going")),
       h("div", { class: "tile drawers" }, rows)),
+    (d.found || []).length ? h("section", { class: "drawers-sec" },
+      h("h2", { class: "sec-title" }, "Mise also found", h("span", { class: "aside" }, "Folders with a mix of your own files")),
+      h("div", { class: "tile drawers" }, d.found.map((x) => h("div", { class: "drawer" }, h("div", { class: "drawer-row spot", title: x.path },
+        folderIcon(), h("span", { class: "path" }, x.name, h("span", { class: "parent" }, "  " + x.path.slice(0, x.path.length - x.name.length - 1))),
+        h("span", { class: "count" }, `${x.loose} loose`),
+        h("button", { type: "button", class: "btn ghost", onclick: () => watch(x.path, true) }, "Look after it"),
+        h("span"))))),
+      d.found.length > 1 ? h("p", { class: "foot" }, h("button", { type: "button", class: "link", onclick: async () => { for (const x of d.found) await watch(x.path, true); select(null); } }, `Look after all ${d.found.length}`)) : null) : null,
     h("p", { class: "foot" },
-      h("span", {}, "Nothing is ever deleted, and every tidy can be undone from History."),
+      h("span", {}, "Tidying never deletes anything, and every tidy can be undone from History."),
       h("button", { type: "button", class: "link", onclick: openAdder }, "Add another folder"))));
 }
 
@@ -392,6 +402,9 @@ function askTile(ready, ask, sure) {
     h("span", { class: "label" }, "Needs you"), h("span", { class: "corner" }, icon(ICON.ask)),
     h("span", { class: "big thin" }, ask),
     h("p", { class: "note" }, `${ask === 1 ? "A file" : "Files"} Mise isn't sure about. ${sure ? "Tidy the rest now and answer these whenever you like." : "Choose where they go."}`));
+  if (!ready.length && S.desk.folders.some(busyF)) return h("section", { class: "tile accent orange" },
+    h("span", { class: "label" }, "Looking"), h("span", { class: "corner" }, icon(ICON.auto)),
+    h("span", { class: "big" }, "Reading your files"), h("p", { class: "note" }, "Anything Mise isn't sure about will show up here."));
   return h("section", { class: "tile accent orange" },
     h("span", { class: "label" }, ready.length ? "Nothing to ask" : "All tidy"), h("span", { class: "corner" }, icon(ICON.auto)),
     h("span", { class: "big" }, ready.length ? "Mise is sure about every file" : "Nothing loose"),
@@ -753,6 +766,260 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !document.querySelector("dialog[open]")) { e.preventDefault(); current() ? tidy() : tidyAll(); }
 });
 window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+
+// ---------------------------------------------------------------- sections: Tidy, Space, Apps, and Find over all of them
+function setView(v) {
+  if (v === S.view) return;
+  if (S.view === "tidy" && !leaveOk()) return;
+  S.view = v; S.drawn = null;
+  document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-current", String(t.dataset.view === v)));
+  if (v !== "find") { $("find").value = ""; }
+  closePop();
+  scrollTo(0, 0);
+  if (v === "tidy") { select(null, true); syncMain(); }
+  else if (v === "space") loadSpace();
+  else if (v === "apps") loadApps();
+}
+document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => setView(t.dataset.view)));
+
+function confirmBox(title, text, ok) {
+  $("confirm-title").textContent = title;
+  $("confirm-text").textContent = text;
+  $("confirm-ok").textContent = ok;
+  $("confirm").returnValue = "";
+  $("confirm").showModal();
+  return new Promise((res) => $("confirm").addEventListener("close", () => res($("confirm").returnValue === "ok"), { once: true }));
+}
+const reveal2 = (path) => api("/api/reveal", { root: path }).catch(fail);
+const when = (t) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+// ---------------------------------------------------------------- Find
+let findTimer, findSeq = 0;
+$("find").addEventListener("input", () => {
+  clearTimeout(findTimer);
+  const q = $("find").value.trim();
+  if (!q) { if (S.view === "find") setView("tidy"); return; }
+  findTimer = setTimeout(() => runFind(q), 180);
+});
+$("find").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("find").value = ""; if (S.view === "find") setView("tidy"); } });
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "/" || (e.key.toLowerCase() === "f" && (e.ctrlKey || e.metaKey))) && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.querySelector("dialog[open]")) {
+    e.preventDefault(); $("find").focus();
+  }
+});
+
+async function runFind(q) {
+  const seq = ++findSeq;
+  if (S.view !== "find") {
+    if (S.view === "tidy" && !leaveOk()) return;
+    S.view = "find"; S.drawn = null;
+    document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-current", "false"));
+  }
+  let d;
+  try { d = await api("/api/find?q=" + encodeURIComponent(q)); } catch (e) { return fail(e); }
+  if (seq !== findSeq || S.view !== "find") return;
+  if (d.building) findTimer = setTimeout(() => { if ($("find").value.trim() === q) runFind(q); }, 2500);
+  const note = d.building && d.total ? `Still getting to know your files (${plural(d.done, "file")} of ${d.total.toLocaleString()} looked at), so more may turn up.`
+    : !d.files ? "Mise is still getting to know your files. Try again in a moment." : null;
+  const rows = d.results.map((r) => {
+    const isImg = r.kind === "Images";
+    const box = h("div", { class: "th" });
+    if (isImg) {
+      const img = h("img", { src: `/api/thumb?file=${encodeURIComponent(r.path)}&t=${encodeURIComponent(TOKEN)}`, alt: "", loading: "lazy" });
+      img.onerror = () => img.replaceWith(h("span", { class: "ext" }, extOf(r.name).slice(1).toUpperCase() || "FILE"));
+      box.append(img);
+    } else box.append(h("span", { class: "ext" }, extOf(r.name).slice(1).toUpperCase() || "FILE"));
+    const canOpen = !["Installers", "Code", "Other"].includes(r.kind);
+    return h("li", { class: "hit" }, box,
+      h("div", { class: "hit-text" },
+        h("b", { title: r.path }, r.name),
+        r.why ? h("span", { class: "why2" }, r.why) : null,
+        h("span", { class: "meta" }, `${r.where}  ·  ${when(r.mtime)}  ·  ${mb(r.size)}`)),
+      h("div", { class: "hit-act" },
+        canOpen ? h("button", { type: "button", class: "btn ghost", onclick: () => api("/api/open-file", { root: r.path }).catch(fail) }, "Open") : null,
+        h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(r.path) }, "Show in folder")));
+  });
+  $("main").replaceChildren(h("div", { class: "findv" },
+    headline(d.results.length ? plural(d.results.length, "match", "matches") : "Nothing yet", `for "${q}"`),
+    note ? h("p", { class: "sub mute" }, note) : null,
+    d.results.length ? h("ul", { class: "tile hits" }, rows)
+      : h("p", { class: "lede" }, "Try other words: what's in it, what it was called, or roughly when you got it, like \"receipt from last month\" or \"cat picture\".")));
+}
+
+// ---------------------------------------------------------------- Space: what's taking up room
+S.spacePath = null; S.spaceSel = null;
+let spaceTimer;
+async function loadSpace(path = S.spacePath) {
+  clearTimeout(spaceTimer);
+  if (S.view !== "space") return;
+  let d;
+  try { d = await api("/api/space" + (path ? "?path=" + encodeURIComponent(path) : "")); } catch (e) { return fail(e); }
+  if (S.view !== "space") return;
+  if (d.node) S.spacePath = d.node.path;
+  renderSpace(d);
+  if (d.state === "scanning") spaceTimer = setTimeout(() => loadSpace(), 1500);
+}
+
+function renderSpace(d) {
+  const scanning = d.state === "scanning", n = d.node;
+  const drives = h("div", { class: "drives" }, d.drives.map((x) => {
+    const used = x.total - x.free;
+    const bar = h("span", { class: "dbar" }, h("span"));
+    bar.firstChild.style.width = Math.round((used / x.total) * 100) + "%";
+    const on = n && n.crumbs[0] && n.crumbs[0].path.toLowerCase() === x.path.toLowerCase();
+    return h("button", { type: "button", class: "drive", "aria-current": String(!!on), onclick: () => { S.spaceSel = null; loadSpace(x.path); } },
+      h("b", {}, x.name), bar, h("span", { class: "mute" }, `${mb(x.free)} free of ${mb(x.total)}`));
+  }));
+  const head = h("div", { class: "space-head" },
+    headline("Space", n ? `${mb(n.size)} in ${n.name}` : "on this PC"),
+    h("div", { class: "space-side" }, drives,
+      h("p", { class: "sub mute" }, scanning ? `Looking through every folder: ${plural(d.files, "file")}, ${mb(d.bytes)} so far.`
+        : d.finished ? `Looked through every folder ${ago(d.finished)}. ` : "",
+        !scanning ? h("button", { type: "button", class: "link", onclick: async () => { await api("/api/space/scan", {}).catch(fail); loadSpace(); } }, d.finished ? "Look again" : "Look now") : null)));
+  if (!n) {
+    const bar = h("div", { class: "bar loop" }, h("span"));
+    return $("main").replaceChildren(h("div", { class: "spacev" }, head, scanning ? h("div", { class: "tile pad" }, bar) : h("p", { class: "lede" }, "Mise hasn't looked through your drives yet.")));
+  }
+  const crumbs = h("nav", { class: "crumbs", "aria-label": "Where you are" }, n.crumbs.map((c, i) =>
+    i === n.crumbs.length - 1 ? h("span", { "aria-current": "page" }, c.name) : h("button", { type: "button", class: "link", onclick: () => { S.spaceSel = null; loadSpace(c.path); } }, c.name)));
+  const map = h("div", { class: "tile treemap", role: "list", "aria-label": `What's in ${n.name}, biggest first` });
+  const items = n.kids.filter((k) => k.size > 0).map((k) => ({ ...k, v: k.size }));
+  if (n.small > n.size * 0.004) items.push({ name: "Smaller items", size: n.small, v: n.small, rest: true });
+  const draw = () => {
+    const W = map.clientWidth, H = map.clientHeight;
+    if (!W || !H) return;
+    map.replaceChildren(...squarify(items.filter((x) => x.v > 0).sort((a, b) => b.v - a.v), 0, 0, W, H).map((r, i) => {
+      const pct = n.size ? r.size / n.size : 0;
+      const el = h("button", {
+        type: "button", role: "listitem", class: "tm " + (r.rest ? "tm-rest" : r.dir ? "tm-d" + (i % 5) : "tm-f") + (S.spaceSel && S.spaceSel.path === r.path ? " sel" : ""),
+        title: `${r.name}\n${mb(r.size)} (${(pct * 100).toFixed(1)}%)`, "aria-label": `${r.name}, ${mb(r.size)}`,
+        onclick: () => { if (r.rest) return; if (r.dir && r.open && S.spaceSel && S.spaceSel.path === r.path) { S.spaceSel = null; loadSpace(r.path); } else selectSpace(r, n); },
+        ondblclick: () => { if (r.dir && r.open) { S.spaceSel = null; loadSpace(r.path); } },
+      });
+      Object.assign(el.style, { left: r.x + "px", top: r.y + "px", width: Math.max(0, r.w - 3) + "px", height: Math.max(0, r.h - 3) + "px" });
+      if (r.w > 70 && r.h > 34) el.append(h("span", { class: "tm-name" }, r.name), h("span", { class: "tm-size" }, mb(r.size)));
+      return el;
+    }));
+  };
+  requestAnimationFrame(draw);
+  new ResizeObserver(() => requestAnimationFrame(draw)).observe(map);
+  const side = h("aside", { class: "tile space-pick", id: "space-pick" });
+  const top = h("section", { class: "drawers-sec" },
+    h("h2", { class: "sec-title" }, "Largest files", h("span", { class: "aside" }, "Anywhere on this PC")),
+    h("ul", { class: "tile bigfiles" }, d.top.slice(0, 25).map((f) => h("li", {},
+      h("span", { class: "bf-name", title: f.path }, f.name, h("span", { class: "mute" }, f.path.slice(0, f.path.length - f.name.length - 1))),
+      h("span", { class: "bf-size" }, mb(f.size)),
+      h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(f.path) }, "Show"),
+      f.why ? h("span", { class: "why3 bf-why", title: f.why }, "Needed by an app")
+        : h("button", { type: "button", class: "btn ghost danger", onclick: () => recycle({ path: f.path, name: f.name, size: f.size }) }, "Delete")))));
+  $("main").replaceChildren(h("div", { class: "spacev" }, head, crumbs, h("div", { class: "space-body" }, map, side), d.top.length ? top : null));
+  renderPick(n);
+}
+
+async function selectSpace(r, n) {
+  S.spaceSel = { ...r, why: undefined };
+  document.querySelectorAll(".tm.sel").forEach((x) => x.classList.remove("sel"));
+  renderPick(n);
+  try {
+    const d = await api("/api/deletable?path=" + encodeURIComponent(r.path));
+    if (S.spaceSel && S.spaceSel.path === r.path) { S.spaceSel.why = d.why; renderPick(n); }
+  } catch (e) { /* the button stays, and the server checks again */ }
+}
+
+function renderPick(n) {
+  const side = $("space-pick");
+  if (!side) return;
+  const r = S.spaceSel;
+  if (!r) return side.replaceChildren(h("span", { class: "label" }, n.name),
+    h("span", { class: "big thin" }, mb(n.size)),
+    h("p", { class: "note" }, `${plural(n.count || 0, "file")}. Click a block to see what it is, and click it again to go inside.`));
+  side.replaceChildren(
+    h("span", { class: "label" }, r.dir ? "Folder" : "File"),
+    h("b", { class: "pick-name", title: r.path }, r.name),
+    h("span", { class: "big thin" }, mb(r.size)),
+    h("p", { class: "note" }, `${n.size ? ((r.size / n.size) * 100).toFixed(1) : 0}% of ${n.name}` + (r.dir && r.count ? `, ${plural(r.count, "file")}` : "")),
+    h("div", { class: "pick-act" },
+      r.dir && r.open ? h("button", { type: "button", class: "btn primary", onclick: () => { S.spaceSel = null; loadSpace(r.path); } }, "Go inside") : null,
+      h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(r.path) }, "Show in folder"),
+      r.why ? null : h("button", { type: "button", class: "btn ghost danger", disabled: r.why === undefined ? true : null, onclick: () => recycle(r) }, "Delete")),
+    r.why ? h("p", { class: "note why3" }, r.why) : null);
+}
+
+async function recycle(r) {
+  const ok = await confirmBox(`Delete ${r.name}?`,
+    `It goes to the Recycle Bin, so you can put it back from there. That frees about ${mb(r.size)} once the Recycle Bin is emptied. If it's too big for the Recycle Bin, Windows will ask before deleting it for good.`,
+    "Move to Recycle Bin");
+  if (!ok) return;
+  try {
+    await api("/api/recycle", { root: r.path });
+    toast(`Moved ${r.name} to the Recycle Bin.`);
+    S.spaceSel = null;
+    loadSpace();
+  } catch (e) { fail(e); }
+}
+
+function squarify(items, x, y, w, h) {
+  const out = [], total = items.reduce((a, b) => a + b.v, 0);
+  if (!total) return out;
+  const k = (w * h) / total;
+  let rest = items.map((r) => ({ ...r, a: r.v * k })), row = [];
+  const worst = (row, len) => {
+    const s = row.reduce((a, b) => a + b.a, 0), mx = Math.max(...row.map((r) => r.a)), mn = Math.min(...row.map((r) => r.a));
+    return Math.max((len * len * mx) / (s * s), (s * s) / (len * len * mn));
+  };
+  const place = (row) => {
+    const s = row.reduce((a, b) => a + b.a, 0);
+    if (w >= h) { const cw = s / h; let cy = y; for (const r of row) { const rh = r.a / cw; out.push({ ...r, x, y: cy, w: cw, h: rh }); cy += rh; } x += cw; w -= cw; }
+    else { const rh = s / w; let cx = x; for (const r of row) { const rw = r.a / rh; out.push({ ...r, x: cx, y, w: rw, h: rh }); cx += rw; } y += rh; h -= rh; }
+  };
+  while (rest.length) {
+    const len = Math.min(w, h), it = rest[0];
+    if (!row.length || worst([...row, it], len) <= worst(row, len)) { row.push(it); rest.shift(); }
+    else { place(row); row = []; }
+  }
+  if (row.length) place(row);
+  return out;
+}
+
+// ---------------------------------------------------------------- Apps
+async function loadApps() {
+  if (S.view !== "apps") return;
+  if (!S.appsDrawn) $("main").replaceChildren(h("div", { class: "appsv" }, headline("Apps", "on this PC"), h("div", { class: "tile pad" }, h("div", { class: "bar loop" }, h("span")))));
+  let d;
+  try { d = await api("/api/apps"); } catch (e) { return fail(e); }
+  if (S.view !== "apps") return;
+  S.appsDrawn = true;
+  const max = Math.max(1, ...d.apps.map((a) => a.size || 0));
+  const total = d.apps.reduce((a, b) => a + (b.size || 0), 0);
+  const rows = d.apps.map((a) => {
+    const bar = h("span", { class: "abar" }, h("span"));
+    bar.firstChild.style.width = Math.max(1, Math.round(((a.size || 0) / max) * 100)) + "%";
+    return h("li", { class: "app-row" },
+      h("div", { class: "app-text" }, h("b", {}, a.name),
+        h("span", { class: "mute" }, [a.publisher, a.version && `version ${a.version}`, a.installed && `installed ${new Date(a.installed).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`].filter(Boolean).join(", ")),
+        a.shared ? h("span", { class: "why3" }, "Other apps may need this. Only remove it if you know you don't.") : null),
+      h("span", { class: "app-size" }, a.size ? mb(a.size) : h("span", { class: "mute" }, "Size unknown"), a.size ? bar : null),
+      h("button", { type: "button", class: "btn ghost", onclick: () => uninstallApp(a) }, "Uninstall"));
+  });
+  $("main").replaceChildren(h("div", { class: "appsv" },
+    headline("Apps", `${plural(d.apps.length, "app")}, ${mb(total)}`),
+    h("p", { class: "lede" }, "Biggest first. Uninstall opens the app's own uninstaller, the same one Windows uses, so it asks you before anything is removed."),
+    h("ul", { class: "tile applist" }, rows),
+    h("p", { class: "foot" }, h("span", {}, "Apps from the Microsoft Store are listed in Windows Settings."),
+      h("button", { type: "button", class: "link", onclick: () => api("/api/store-apps", {}).catch(fail) }, "Open Windows Settings"))));
+}
+
+async function uninstallApp(a) {
+  const ok = await confirmBox(`Uninstall ${a.name}?`,
+    (a.shared ? "Other apps may rely on this one. " : "") + `Its own uninstaller will open and ask you to confirm.${a.size ? ` This frees about ${mb(a.size)}.` : ""}`, "Open uninstaller");
+  if (!ok) return;
+  try {
+    await api("/api/uninstall", { id: a.id });
+    toast(`${a.name}'s uninstaller is open. Follow its steps; this list updates when you come back.`, { ms: 9000 });
+  } catch (e) { fail(e); }
+}
+addEventListener("focus", () => { if (S.view === "apps") loadApps(); });
 
 // ---------------------------------------------------------------- the opening
 // A messy pile of files tumbles in, then sweeps into one folder: the whole app in two seconds.

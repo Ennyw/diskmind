@@ -606,7 +606,7 @@ def apply(root, moves, auto=False, best_effort=False):
                 failed.append({"src": m["src"], "error": e.strerror or str(e)})
                 continue
             made += reversed(new)
-            done.append({"src": m["src"], "dest": m["dest"]})
+            done.append({"src": m["src"], "dest": m["dest"], "why": m.get("why")})     # Find uses what the AI saw
         if not done:
             raise SortError(failed[0]["error"] if failed else "Nothing moved.")
     except Exception as e:
