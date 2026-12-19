@@ -395,5 +395,38 @@ class TryingToBreakIt(Base):
         self.assertFalse(core.cloud_only(Local()))
 
 
+class LearningAndVision(unittest.TestCase):
+    """the parts of the AI that need no model: what Mise learns from you, and how it prepares a picture"""
+
+    def setUp(self):
+        try:
+            import numpy  # noqa: F401
+            from PIL import Image  # noqa: F401
+            os.environ.setdefault("MISE_BACKEND", "onnx")       # don't load PyTorch just for this
+            from mise import ai
+            self.ai = ai
+        except ImportError:
+            self.skipTest("numpy and Pillow aren't installed")
+
+    def test_learns_two_folders_from_a_few_examples(self):
+        import numpy as np
+        rnd = np.random.default_rng(1)
+        a, b = self.ai.normalize(rnd.normal(size=512)), self.ai.normalize(rnd.normal(size=512))
+        X = [self.ai.normalize(v + rnd.normal(scale=.02, size=512)) for v in [a] * 4 + [b] * 4]
+        clf = self.ai.learned_classifier([{"emb": list(x), "label": lab} for x, lab in zip(X, ["Art"] * 4 + ["Memes"] * 4)])
+        p = clf.predict_proba([self.ai.normalize(a + rnd.normal(scale=.02, size=512))])[0]
+        self.assertEqual(clf.classes_[p.argmax()], "Art")
+        self.assertGreater(p.max(), .6)                           # sure enough to be used (core needs 60%)
+
+    def test_needs_two_folders_with_three_examples(self):
+        self.assertIsNone(self.ai.learned_classifier([{"emb": [1.0, 0.0], "label": "Art"}] * 5))
+
+    def test_picture_is_prepared_like_clip_expects(self):
+        from PIL import Image
+        x = self.ai.clip_pixels(Image.new("RGB", (1280, 720), (255, 255, 255)))
+        self.assertEqual(x.shape, (3, 224, 224))
+        self.assertAlmostEqual(float(x[0, 0, 0]), (1 - 0.48145466) / 0.26862954, places=4)
+
+
 if __name__ == "__main__":
     unittest.main()

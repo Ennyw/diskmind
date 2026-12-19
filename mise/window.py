@@ -102,9 +102,11 @@ def make_shortcuts(desktop=True):
     if os.name != "nt":
         sys.exit("Shortcuts are only made on Windows. Run: python -m mise")
     exe = sys.executable
-    quiet = os.path.join(os.path.dirname(exe), "pythonw.exe")
-    target = quiet if os.path.isfile(quiet) else exe
-    workdir = os.path.dirname(HERE)
+    if getattr(sys, "frozen", False):              # the installed app: Mise.exe itself
+        target, args, workdir = exe, "", os.path.dirname(exe)
+    else:
+        quiet = os.path.join(os.path.dirname(exe), "pythonw.exe")
+        target, args, workdir = (quiet if os.path.isfile(quiet) else exe), "-m mise", os.path.dirname(HERE)
     places = [os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs")]
     if desktop:
         places.append(desktop_dir())
@@ -114,9 +116,9 @@ def make_shortcuts(desktop=True):
             continue
         lnk = os.path.join(place, "Mise.lnk")
         ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:MISE_LNK);"
-              "$s.TargetPath=$env:MISE_TARGET;$s.Arguments='-m mise';$s.WorkingDirectory=$env:MISE_DIR;"
+              "$s.TargetPath=$env:MISE_TARGET;$s.Arguments=$env:MISE_ARGS;$s.WorkingDirectory=$env:MISE_DIR;"
               "$s.IconLocation=$env:MISE_ICON;$s.Description='Mise: every file in its place';$s.Save()")
-        env = dict(os.environ, MISE_LNK=lnk, MISE_TARGET=target, MISE_DIR=workdir, MISE_ICON=ICON)
+        env = dict(os.environ, MISE_LNK=lnk, MISE_TARGET=target, MISE_ARGS=args, MISE_DIR=workdir, MISE_ICON=ICON)
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env, check=True,
                        stdout=subprocess.DEVNULL)
         made.append(lnk)

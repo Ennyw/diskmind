@@ -1,14 +1,36 @@
-"""Mise's content understanding: free, local models; runs on the GPU if there is one.
+"""Mise's content understanding: two small, free models that run on your own computer.
 
-Images    -> CLIP (openai/clip-vit-base-patch32): category + a short subject for naming
+Images    -> CLIP ViT-B/32 (openai/clip-vit-base-patch32): category + a short subject for naming
 Documents -> text from PDF/Word/txt, embedded with all-MiniLM-L6-v2: category + a title for naming
-Memory    -> every file you leave in (or move into) a sorted folder becomes a training example;
-             a small classifier on top of the embeddings then sorts the next files like you do.
+Memory    -> every file you correct becomes a training example; a small classifier on top of the
+             embeddings then sorts the next files the way you do.
+
+Two ways to run the same models:
+  onnx   ONNX Runtime with the converted models in a `models` folder (what the Windows app ships:
+         about 110 MB, runs on any processor, no download, no PyTorch)
+  torch  PyTorch + transformers, downloading the original models once from Hugging Face (running from source)
+Set MISE_BACKEND=torch or onnx to choose; otherwise Mise uses onnx when it can.
 """
+import hashlib
 import json
+import logging
 import os
 import re
+import sys
 import warnings
+
+import numpy as np
+from PIL import Image
+
+warnings.filterwarnings("ignore")
+logging.getLogger("pypdf").setLevel(logging.ERROR)
+try:
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+except ImportError:
+    pass
+Image.MAX_IMAGE_PIXELS = 200_000_000
+
 
 def read_json(path):
     with open(path, encoding="utf-8") as f:
@@ -16,44 +38,9 @@ def read_json(path):
 
 
 MISE_HOME = os.environ.get("MISE_HOME") or os.path.join(os.path.expanduser("~"), ".mise")
-try:   # optional ~/.mise/config.json: {"hf_home": "D:/models"} to keep the ~700 MB of models off drive C:
-    _cfg = read_json(os.path.join(MISE_HOME, "config.json"))
-    if _cfg.get("hf_home"):
-        os.environ.setdefault("HF_HOME", _cfg["hf_home"])
-except (OSError, ValueError):
-    pass
-os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
-_hub = os.path.join(os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
-if all(os.path.isdir(os.path.join(_hub, d)) for d in
-       ("models--openai--clip-vit-base-patch32", "models--sentence-transformers--all-MiniLM-L6-v2")):
-    os.environ.setdefault("HF_HUB_OFFLINE", "1")      # models already downloaded: never touch the network
-MODELS_READY = os.environ.get("HF_HUB_OFFLINE") == "1"
-os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
-warnings.filterwarnings("ignore")
-import logging
-logging.getLogger("pypdf").setLevel(logging.ERROR)
-
-import numpy as np
-import torch
-from PIL import Image
-
-try:
-    import pillow_heif
-    pillow_heif.register_heif_opener()
-except ImportError:
-    pass
-Image.MAX_IMAGE_PIXELS = 200_000_000
-DEV = "cuda" if torch.cuda.is_available() else "cpu"
 CLIP_ID, TEXT_ID = "openai/clip-vit-base-patch32", "sentence-transformers/all-MiniLM-L6-v2"
 
-
-def _load(cls, repo):
-    """use the local copy if there is one; download once otherwise"""
-    try:
-        return cls.from_pretrained(repo, local_files_only=True)
-    except OSError:
-        return cls.from_pretrained(repo)
-
+# ---------------------------------------------------------------- what Mise asks the models
 IMAGE_CATS = {
     "Images/Memes": ["a meme with text on top of a picture", "a funny internet meme", "a reaction image"],
     "Images/Artwork": ["digital art", "a drawing or illustration", "a graphic design poster", "an anime illustration"],
@@ -86,54 +73,182 @@ DOC_CATS = {
     "Documents/Writing & scripts": "a story, script, episode, screenplay, draft chapter or creative writing",
 }
 
-_clip = _text = None
+
+def prompts_hash():
+    """fingerprint of the questions above: converted label embeddings must match them"""
+    blob = json.dumps([IMAGE_CATS, SUBJECTS, DOC_CATS], sort_keys=True).encode()
+    return hashlib.sha256(blob).hexdigest()[:16]
 
 
-def clip():
-    global _clip
-    if _clip is None:
-        from transformers import CLIPModel, CLIPProcessor
-        m = _load(CLIPModel, CLIP_ID).to(DEV).eval()
-        p = _load(CLIPProcessor, CLIP_ID)
+# CLIP's own image preparation: shortest side to 224 (bicubic), centre crop, scale, normalise
+CLIP_MEAN = np.array([0.48145466, 0.4578275, 0.40821073], np.float32)
+CLIP_STD = np.array([0.26862954, 0.26130258, 0.27577711], np.float32)
+
+
+def clip_pixels(im):
+    w, h = im.size
+    s = 224 / min(w, h)
+    im = im.resize((max(224, round(w * s)), max(224, round(h * s))), Image.BICUBIC)
+    w, h = im.size
+    left, top = (w - 224) // 2, (h - 224) // 2
+    a = np.asarray(im.crop((left, top, left + 224, top + 224)), np.float32) / 255.0
+    return ((a - CLIP_MEAN) / CLIP_STD).transpose(2, 0, 1)
+
+
+def softmax(x):
+    e = np.exp(x - x.max())
+    return e / e.sum()
+
+
+def normalize(x):
+    return x / np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), 1e-12)
+
+
+# ---------------------------------------------------------------- where the converted models live
+def models_dir():
+    places = [os.environ.get("MISE_MODELS")]
+    if getattr(sys, "frozen", False):
+        places.append(os.path.join(os.path.dirname(sys.executable), "models"))
+    places.append(os.path.join(MISE_HOME, "models"))
+    for p in places:
+        if p and os.path.isfile(os.path.join(p, "labels.npz")):
+            return p
+    return None
+
+
+ONNX_FILES = ("clip_visual.onnx", "minilm.onnx", "minilm_tokenizer.json", "labels.npz")
+
+
+def _onnx_possible():
+    d = models_dir()
+    if not d or not all(os.path.isfile(os.path.join(d, f)) for f in ONNX_FILES):
+        return False
+    try:
+        import onnxruntime  # noqa: F401
+        import tokenizers  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+BACKEND = os.environ.get("MISE_BACKEND") or ("onnx" if _onnx_possible() else "torch")
+
+if BACKEND == "torch":
+    try:   # optional ~/.mise/config.json: {"hf_home": "D:/models"} to keep the ~700 MB of models off drive C:
+        _cfg = read_json(os.path.join(MISE_HOME, "config.json"))
+        if _cfg.get("hf_home"):
+            os.environ.setdefault("HF_HOME", _cfg["hf_home"])
+    except (OSError, ValueError):
+        pass
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
+    _hub = os.path.join(os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+    if all(os.path.isdir(os.path.join(_hub, d)) for d in
+           ("models--openai--clip-vit-base-patch32", "models--sentence-transformers--all-MiniLM-L6-v2")):
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")      # models already downloaded: never touch the network
+    MODELS_READY = os.environ.get("HF_HUB_OFFLINE") == "1"
+    import torch      # ImportError here means "no AI": Mise then sorts by file type only
+else:
+    MODELS_READY = True
+
+
+# ---------------------------------------------------------------- the two backends
+class OnnxModels:
+    def __init__(self):
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+        d = models_dir()
+        opts = ort.SessionOptions()
+        opts.log_severity_level = 3
+        cpu = ["CPUExecutionProvider"]
+        self.vis = ort.InferenceSession(os.path.join(d, "clip_visual.onnx"), opts, providers=cpu)
+        self.txt = ort.InferenceSession(os.path.join(d, "minilm.onnx"), opts, providers=cpu)
+        self.tok = Tokenizer.from_file(os.path.join(d, "minilm_tokenizer.json"))
+        self.tok.enable_truncation(256)
+        self.tok.no_padding()
+        lab = np.load(os.path.join(d, "labels.npz"))
+        if str(lab["prompts"]) != prompts_hash():
+            raise ImportError("the converted models were made for different categories: convert them again")
+        self.image_cats, self.cat_emb = list(lab["image_cats"]), lab["cat_emb"]
+        self.subj_emb = lab["subj_emb"]
+        self.doc_cats, self.doc_emb = list(lab["doc_cats"]), lab["doc_emb"]
+
+    def images(self, pil_images):
+        x = np.stack([clip_pixels(im) for im in pil_images])
+        return self.vis.run(None, {"pixel_values": x})[0]
+
+    def text(self, s):
+        enc = self.tok.encode(s)
+        feed = {"input_ids": np.array([enc.ids], np.int64), "attention_mask": np.array([enc.attention_mask], np.int64),
+                "token_type_ids": np.array([enc.type_ids], np.int64)}
+        return self.txt.run(None, feed)[0][0]
+
+
+class TorchModels:
+    def __init__(self):
+        from transformers import AutoModel, AutoTokenizer, CLIPModel, CLIPProcessor
+        self.dev = "cuda" if torch.cuda.is_available() else "cpu"
+        self.clip = _load(CLIPModel, CLIP_ID).to(self.dev).eval()
+        self.proc = _load(CLIPProcessor, CLIP_ID)
+        self.tok = _load(AutoTokenizer, TEXT_ID)
+        self.lm = _load(AutoModel, TEXT_ID).to(self.dev).eval()
+        self.image_cats = list(IMAGE_CATS)
+        self.cat_emb = normalize(np.stack([self.clip_text(IMAGE_CATS[c]).mean(0) for c in self.image_cats]))
+        self.subj_emb = self.clip_text([f"a picture of a {s}" for s in SUBJECTS])
+        self.doc_cats = list(DOC_CATS)
+        self.doc_emb = np.stack([self.text(DOC_CATS[c]) for c in self.doc_cats])
+
+    def clip_text(self, texts):
         with torch.no_grad():
-            def emb(texts):
-                t = p(text=texts, return_tensors="pt", padding=True).to(DEV)
-                e = m.get_text_features(**t)
-                e = getattr(e, "pooler_output", e)
-                return torch.nn.functional.normalize(e, dim=-1)
-            cats = list(IMAGE_CATS)
-            cat_emb = torch.stack([emb(IMAGE_CATS[c]).mean(0) for c in cats])
-            cat_emb = torch.nn.functional.normalize(cat_emb, dim=-1)
-            subj_emb = emb([f"a picture of a {s}" for s in SUBJECTS])
-        _clip = (m, p, cats, cat_emb, subj_emb)
-    return _clip
+            t = self.proc(text=texts, return_tensors="pt", padding=True).to(self.dev)
+            e = self.clip.get_text_features(**t)
+            e = getattr(e, "pooler_output", e)
+            return torch.nn.functional.normalize(e, dim=-1).cpu().numpy()
+
+    def images(self, pil_images):
+        with torch.no_grad():
+            e = self.clip.get_image_features(**self.proc(images=pil_images, return_tensors="pt").to(self.dev))
+            return torch.nn.functional.normalize(getattr(e, "pooler_output", e), dim=-1).cpu().numpy()
+
+    def text(self, s):
+        with torch.no_grad():
+            b = self.tok([s], padding=True, truncation=True, max_length=256, return_tensors="pt").to(self.dev)
+            h = self.lm(**b).last_hidden_state
+            mask = b["attention_mask"].unsqueeze(-1)
+            e = (h * mask).sum(1) / mask.sum(1)
+            return torch.nn.functional.normalize(e, dim=-1)[0].cpu().numpy()
+
+
+def _load(cls, repo):
+    """use the local copy if there is one; download once otherwise"""
+    try:
+        return cls.from_pretrained(repo, local_files_only=True)
+    except OSError:
+        return cls.from_pretrained(repo)
+
+
+_models = None
+
+
+def models():
+    global _models
+    if _models is None:
+        _models = OnnxModels() if BACKEND == "onnx" else TorchModels()
+    return _models
+
+
+def clip():                 # kept for callers that load the models up front
+    return models()
 
 
 def text_model():
-    global _text
-    if _text is None:
-        from transformers import AutoModel, AutoTokenizer
-        tok = _load(AutoTokenizer, TEXT_ID)
-        m = _load(AutoModel, TEXT_ID).to(DEV).eval()
-        _text = (tok, m)
-        cats = list(DOC_CATS)
-        _text = (tok, m, cats, embed_text([DOC_CATS[c] for c in cats]))
-    return _text
+    return models()
 
 
-def embed_text(texts):
-    tok, m = _text[0], _text[1]
-    with torch.no_grad():
-        b = tok(texts, padding=True, truncation=True, max_length=256, return_tensors="pt").to(DEV)
-        h = m(**b).last_hidden_state
-        mask = b["attention_mask"].unsqueeze(-1)
-        e = (h * mask).sum(1) / mask.sum(1)
-        return torch.nn.functional.normalize(e, dim=-1)
-
-
+# ---------------------------------------------------------------- images
 def image_embeddings(paths, batch=16, progress=None):
     """CLIP embedding per path (None if the image can't be read)"""
-    m, p, *_ = clip()
+    m = models()
     out = [None] * len(paths)
     for i in range(0, len(paths), batch):
         imgs, idx = [], []
@@ -146,9 +261,7 @@ def image_embeddings(paths, batch=16, progress=None):
             except Exception:
                 pass
         if imgs:
-            with torch.no_grad():
-                e = m.get_image_features(**p(images=imgs, return_tensors="pt").to(DEV))
-                e = torch.nn.functional.normalize(getattr(e, "pooler_output", e), dim=-1).cpu()
+            e = m.images(imgs)
             for k, j in enumerate(idx):
                 out[j] = e[k]
         if progress:
@@ -157,20 +270,20 @@ def image_embeddings(paths, batch=16, progress=None):
 
 
 def classify_images(embs):
-    _, _, cats, cat_emb, subj_emb = clip()
+    m = models()
     res = []
     for e in embs:
         if e is None:
             res.append(None); continue
-        e = e.to(DEV)
-        probs = torch.softmax(100 * cat_emb @ e, 0)
+        probs = softmax(100 * (m.cat_emb @ e))
         top = int(probs.argmax())
-        subj = SUBJECTS[int((subj_emb @ e).argmax())]
-        alts = [cats[int(i)] for i in probs.argsort(descending=True)[:4]]
-        res.append({"cat": cats[top], "conf": float(probs[top]), "subject": subj, "alts": alts})
+        alts = [m.image_cats[int(i)] for i in np.argsort(-probs)[:4]]
+        res.append({"cat": m.image_cats[top], "conf": float(probs[top]),
+                    "subject": SUBJECTS[int((m.subj_emb @ e).argmax())], "alts": alts})
     return res
 
 
+# ---------------------------------------------------------------- documents
 def extract_text(path, limit=3000):
     ext = os.path.splitext(path)[1].lower()
     try:
@@ -204,7 +317,7 @@ def title_of(meta, text):
 
 
 def doc_infos(paths, progress=None):
-    tok, m, cats, cat_emb = text_model()
+    m = models()
     res, embs = [], []
     for n, path in enumerate(paths):
         if progress:
@@ -212,13 +325,12 @@ def doc_infos(paths, progress=None):
         meta, text = extract_text(path)
         if len(text.strip()) < 20:
             res.append(None); embs.append(None); continue
-        e = embed_text([text[:1500]])[0]
-        sims = cat_emb @ e
-        probs = torch.softmax(sims * 20, 0)
+        e = m.text(text[:1500])
+        probs = softmax(20 * (m.doc_emb @ e))
         top = int(probs.argmax())
-        alts = [cats[int(i)] for i in probs.argsort(descending=True)[:4]]
-        res.append({"cat": cats[top], "conf": float(probs[top]), "title": title_of(meta, text), "alts": alts})
-        embs.append(e.cpu())
+        alts = [m.doc_cats[int(i)] for i in np.argsort(-probs)[:4]]
+        res.append({"cat": m.doc_cats[top], "conf": float(probs[top]), "title": title_of(meta, text), "alts": alts})
+        embs.append(e)
     return res, embs
 
 
@@ -227,7 +339,7 @@ def safe_name(s, n=40):
     return s[:n].rstrip(" .")
 
 
-# ---------------- memory: learn from where you put things ----------------
+# ---------------------------------------------------------------- memory: learn from where you put things
 MEMORY = os.path.join(MISE_HOME, "memory.json")
 
 
@@ -251,14 +363,43 @@ def memory_stats():
             "folders": len({x["label"] for k in mem for x in mem[k]})}
 
 
+class SoftmaxClassifier:
+    """multinomial logistic regression with L2, fitted by gradient descent: what Mise learns from your corrections.
+    Small and dependency-free; same interface as scikit-learn's (classes_, predict_proba)."""
+
+    def __init__(self, X, y, C=4.0, iters=1500, lr=4.0):
+        self.classes_ = np.array(sorted(set(y)))
+        index = {c: i for i, c in enumerate(self.classes_)}
+        X = np.asarray(X, np.float64)
+        Y = np.eye(len(self.classes_))[[index[v] for v in y]]
+        n, d = X.shape
+        lam = 1.0 / (C * n)
+        W, b = np.zeros((d, len(self.classes_))), np.zeros(len(self.classes_))
+        vW, vb = np.zeros_like(W), np.zeros_like(b)
+        for _ in range(iters):
+            Z = X @ W + b
+            Z -= Z.max(1, keepdims=True)
+            Pr = np.exp(Z)
+            Pr /= Pr.sum(1, keepdims=True)
+            G = (Pr - Y) / n
+            vW = .9 * vW - lr * (X.T @ G + lam * W)
+            vb = .9 * vb - lr * G.sum(0)
+            W += vW
+            b += vb
+        self.W, self.b = W, b
+
+    def predict_proba(self, X):
+        Z = np.asarray(X, np.float64) @ self.W + self.b
+        Z -= Z.max(1, keepdims=True)
+        Pr = np.exp(Z)
+        return Pr / Pr.sum(1, keepdims=True)
+
+
 def learned_classifier(examples):
-    """logistic regression on embeddings once there are at least 2 folders with 3+ examples each"""
+    """a classifier on your corrections, once there are at least 2 folders with 3+ examples each"""
     from collections import Counter
     labels = Counter(x["label"] for x in examples)
     keep = [x for x in examples if labels[x["label"]] >= 3]
     if len({x["label"] for x in keep}) < 2:
         return None
-    from sklearn.linear_model import LogisticRegression
-    clf = LogisticRegression(max_iter=2000, C=4.0)
-    clf.fit(np.array([x["emb"] for x in keep]), [x["label"] for x in keep])
-    return clf
+    return SoftmaxClassifier([x["emb"] for x in keep], [x["label"] for x in keep])

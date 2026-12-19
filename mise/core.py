@@ -252,7 +252,7 @@ def add_ai(root, moves, say):
     learned_img = ai.learned_classifier(mem["image"])
     learned_doc = ai.learned_classifier(mem["doc"])
     if imgs or docs:
-        say("Loading the AI models" if ai.MODELS_READY else "Downloading the AI models (first run only, about 700 MB)", 0, 0)
+        say("Waking up the AI" if ai.MODELS_READY else "Downloading the AI models (first run only, about 700 MB)", 0, 0)
         if imgs:
             ai.clip()
         if docs:
@@ -267,7 +267,7 @@ def add_ai(root, moves, say):
             cat, why = m["dest"].rsplit("/", 1)[0], m["why"]
             learned = False
             if learned_img is not None:
-                pr = learned_img.predict_proba([e.numpy()])[0]
+                pr = learned_img.predict_proba([e])[0]
                 if pr.max() >= 0.6:
                     cat, why, learned = learned_img.classes_[pr.argmax()], f"Learned from your corrections ({pr.max():.0%})", True
             hint = next((c for rx, c in NAME_HINTS if re.search(rx, m["src"], re.I)), None)
@@ -301,7 +301,7 @@ def add_ai(root, moves, say):
                 continue
             cat, why = "Documents", f"Not sure: maybe {r['cat'].split('/')[1].lower()} ({r['conf']:.0%})"
             if learned_doc is not None:
-                pr = learned_doc.predict_proba([e.numpy()])[0]
+                pr = learned_doc.predict_proba([e])[0]
                 if pr.max() >= 0.6:
                     cat, why = learned_doc.classes_[pr.argmax()], f"Learned from your corrections ({pr.max():.0%})"
             if cat == "Documents" and r["conf"] >= 0.35:

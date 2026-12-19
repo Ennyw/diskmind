@@ -1,0 +1,63 @@
+"""`Mise.exe --self-test report.txt`: prove a built copy works end to end, on files made for the test.
+
+Loads the AI, sorts a folder of made-up files with it, tidies, undoes, and checks every file is back.
+Never touches the user's folders: everything happens in a temporary folder that is deleted afterwards.
+"""
+import os
+import shutil
+import sys
+import tempfile
+import time
+import traceback
+
+
+def run(report_path):
+    lines, ok = [], True
+    tmp = tempfile.mkdtemp(prefix="mise-selftest-")
+    try:
+        from . import __version__, ai, core
+        core.HISTORY = os.path.join(tmp, "history")
+        ai.MEMORY = os.path.join(tmp, "memory.json")
+        lines.append(f"Mise {__version__}, AI backend: {ai.BACKEND}, models: {ai.models_dir()}")
+        if getattr(sys, "frozen", False) and ai.BACKEND != "onnx":
+            raise RuntimeError("the app should run the AI on ONNX Runtime")
+        folder = os.path.join(tmp, "Downloads")
+        os.makedirs(folder)
+        from PIL import Image, ImageDraw
+        im = Image.new("RGB", (1280, 800), (245, 245, 245))
+        d = ImageDraw.Draw(im)
+        d.rectangle((0, 0, 1280, 60), fill=(40, 44, 52))
+        for i in range(12):
+            d.rectangle((40, 100 + i * 52, 900 - (i % 4) * 120, 130 + i * 52), fill=(200, 205, 215))
+        im.save(os.path.join(folder, "download (2).png"))
+        with open(os.path.join(folder, "document (3).txt"), "w") as f:
+            f.write("INVOICE 4471\nWireless headphones x1 79.99\nSubtotal 79.99\nVAT 16.00\nTotal due 95.99\nPay within 30 days.")
+        with open(os.path.join(folder, "song.mp3"), "wb") as f:
+            f.write(b"ID3" + bytes(64))
+        old = time.time() - 3600
+        for n in os.listdir(folder):
+            os.utime(os.path.join(folder, n), (old, old))
+        before = {n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)}
+        t0 = time.time()
+        plan = core.make_plan(folder, use_ai=True)
+        lines.append(f"Planned {len(plan['moves'])} files in {time.time() - t0:.1f} s")
+        for m in plan["moves"]:
+            lines.append(f"  {m['src']} -> {m['dest']}  ({m['why']})")
+        looked = [m for m in plan["moves"] if m.get("emb")]
+        if len(looked) < 2:
+            raise RuntimeError("the AI didn't look inside the image and the document")
+        rec = core.apply(folder, plan["moves"])
+        core.undo(rec["id"])
+        after = {n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)}
+        if after != before:
+            raise RuntimeError("undo didn't put every file back exactly")
+        lines.append("Tidied and undone: every file back, byte for byte")
+    except Exception:
+        ok = False
+        lines.append(traceback.format_exc())
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    lines.append("PASS" if ok else "FAIL")
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return 0 if ok else 1
