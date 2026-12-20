@@ -108,7 +108,8 @@ class Deleting(unittest.TestCase):
 
     def test_refuses_what_would_hurt(self):
         home = os.path.expanduser("~")
-        self.assertIn("whole drive", space.deletable(os.path.splitdrive(home)[0] + "\\"))
+        if os.name == "nt":                        # drive letters are a Windows thing
+            self.assertIn("whole drive", space.deletable(os.path.splitdrive(home)[0] + "\\"))
         self.assertIn("user folder", space.deletable(home))
         self.assertIn("Your own files", space.deletable(os.path.dirname(home)))
         self.assertIn("isn't there", space.deletable(os.path.join(self.tmp, "nope")))
@@ -171,6 +172,7 @@ class Apps(unittest.TestCase):
         self.assertEqual(apps.split_command(f"MsiExec.exe /I{g}", msi=True), ("msiexec.exe", f"/X{g}"))
         self.assertEqual(apps.split_command(f"MsiExec.exe /X{g}"), ("msiexec.exe", f"/X{g}"))
 
+    @unittest.skipUnless(os.name == "nt", "Windows uninstallers")
     def test_uninstall_starts_only_the_chosen_apps_own_uninstaller(self):
         app = {"id": "abc", "name": "Thing", "cmd": '"C:\\T\\unins000.exe"', "msi": False}
         with mock.patch.object(apps, "installed", lambda: [app]), \
