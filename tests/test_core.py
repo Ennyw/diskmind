@@ -39,6 +39,15 @@ def snapshot(root):
     return out
 
 
+
+def _ai_or_skip(test):
+    """the AI module, or skip: it needs numpy and Pillow, which the safety tests don't"""
+    try:
+        from diskmind import ai
+        return ai
+    except ImportError:
+        test.skipTest("numpy and Pillow aren't installed")
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="diskmind-test-")
@@ -582,6 +591,7 @@ class StaysOutOfTheWay(Base):
         write(self.root, "photo.png", b"png")
         self.assertEqual([m["src"] for m in core.make_plan(self.root, use_ai=False)["moves"]], ["photo.png"])
 
+    @unittest.skipUnless(os.name == "nt", "Windows system folders")
     def test_windows_and_program_folders_are_refused(self):
         sysroot = os.path.join(self.tmp, "Windows")
         os.makedirs(os.path.join(sysroot, "System32"))
@@ -664,12 +674,12 @@ class SmarterSorting(unittest.TestCase):
         self.assertIsNone(self.hint("holiday 2019.jpg"))
 
     def test_every_drawer_has_a_word_for_names(self):
-        from diskmind import ai
+        ai = _ai_or_skip(self)
         for cat in ai.IMAGE_CATS:
             self.assertIn(cat.split("/")[1], core.CAT_WORD)
 
     def test_nearest_finds_the_twin(self):
-        from diskmind import ai
+        ai = _ai_or_skip(self)
         import numpy as np
         refs = [np.array([1.0, 0, 0]), np.array([0, 1.0, 0])]
         q = ai.normalize(np.array([0.1, 0.99, 0]))

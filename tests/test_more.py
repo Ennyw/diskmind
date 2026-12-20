@@ -232,7 +232,10 @@ class Find(unittest.TestCase):
         self.assertEqual(self.names("car"), ["old car insurance.pdf"])
 
     def test_pictures_are_found_by_what_they_show_and_nothing_is_forced(self):
-        import numpy as np
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy isn't installed")
 
         class Fake:                                  # a tiny "CLIP": each phrase and picture is a direction
             ctxt = True

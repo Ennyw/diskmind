@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Running from source without the AI packages works again: Find no longer needs numpy to start, and
+  searches names, places and dates until the AI is installed. (The Windows app always includes numpy,
+  so it wasn't affected.)
+- The tests run twice on every push: once with nothing installed, to prove DiskMind works without AI,
+  and once with numpy and Pillow, so the AI's own logic is tested too.
+
 ## 1.7.1 (2026-12-19)
 
 - Upgrading from Mise with its window still open now moves your settings and history straight away. The

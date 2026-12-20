@@ -22,4 +22,12 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       # the safety tests need only the standard library: no AI models, nothing to install
-      - run: python -m unittest discover -s tests -v
+      - name: Tests with no AI packages (DiskMind still sorts by file type)
+        run: python -m unittest discover -s tests -v
+      # the AI's own logic (learning from corrections, picture search) needs numpy and Pillow, but no models
+      - name: Install numpy and Pillow
+        run: python -m pip install "numpy>=1.26" "pillow>=10"
+      - name: Tests with numpy and Pillow
+        env:
+          DISKMIND_BACKEND: onnx
+        run: python -m unittest discover -s tests -v

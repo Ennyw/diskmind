@@ -18,7 +18,10 @@ import re
 import threading
 import time
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:          # no AI packages: search still works on names, places and dates
+    np = None
 
 from . import core
 
@@ -120,6 +123,8 @@ def _load_cache():
         d = {}
     Index.labels = d.get("labels", {})
     try:
+        if np is None:
+            raise OSError("numpy isn't installed")
         z = np.load(INDEX + "-pics.npz")
         Index.pics = {str(p): (float(s[0]), float(s[1]), e) for p, s, e in zip(z["paths"], z["sig"], z["emb"])}
     except (OSError, ValueError, KeyError):
