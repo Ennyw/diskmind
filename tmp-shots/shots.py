@@ -56,7 +56,7 @@ for i in range(900):
         elif press(h, "Finish"): print("installed after %.1fs" % (time.time() - (started or t0))); break
     time.sleep(.5)
 t1 = time.time()
-for i, d in enumerate((2, 4, 6, 10, 15, 25, 40, 60)):
+for i, d in enumerate((.5, 1, 1.5, 2, 3, 4, 6, 10, 20, 30)):
     time.sleep(d); a = find("DiskMind", "Chrome", 1)
     if a: u.ShowWindow(a, 3); u.SetForegroundWindow(a); time.sleep(.5)
     print("app +%.0fs" % (time.time() - t1), bool(a)); shot("app", a)

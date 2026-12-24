@@ -18,13 +18,16 @@ jobs:
       - shell: pwsh
         run: |
           try { Set-DisplayResolution -Width 1600 -Height 1000 -Force } catch { "resolution: $_" }
-          python demo/make_demo.py "$env:USERPROFILE\Downloads"
-          (Get-ChildItem "$env:USERPROFILE\Downloads").Count
+          python demo/make_demo.py "$env:RUNNER_TEMP\demo"
+          $dl = (New-Object -ComObject Shell.Application).NameSpace("shell:Downloads").Self.Path
+          New-Item -ItemType Directory -Force $dl | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\demo\*" $dl
+          "Downloads is $dl with $((Get-ChildItem $dl).Count) files" | Tee-Object where.txt
           curl.exe -L -o "$env:RUNNER_TEMP\DiskMind-Setup.exe" https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe
           python tmp-shots/shots.py "$env:RUNNER_TEMP\DiskMind-Setup.exe" 2>&1 | Tee-Object log.txt
       - if: always()
         shell: bash
         run: |
-          mkdir -p tmp-shots/out && cp shots/*.png log.txt tmp-shots/out/ || true
+          mkdir -p tmp-shots/out && rm -f tmp-shots/out/*; cp shots/*.png log.txt where.txt tmp-shots/out/ || true
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f tmp-shots/out && git commit -qm "Screenshots" && git push
