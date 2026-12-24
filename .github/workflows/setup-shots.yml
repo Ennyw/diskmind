@@ -5,6 +5,7 @@ on:
     paths: ['tmp-shots/shots.py', '.github/workflows/setup-shots.yml']
 permissions:
   contents: write
+  actions: read
 jobs:
   shots:
     runs-on: windows-latest
@@ -16,6 +17,8 @@ jobs:
           python-version: "3.12"
       - run: pip install pillow==11.0.0
       - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           try { Set-DisplayResolution -Width 1600 -Height 1000 -Force } catch { "resolution: $_" }
           python demo/make_demo.py "$env:RUNNER_TEMP\demo"
@@ -23,7 +26,8 @@ jobs:
           New-Item -ItemType Directory -Force $dl | Out-Null
           Copy-Item "$env:RUNNER_TEMP\demo\*" $dl
           "Downloads is $dl with $((Get-ChildItem $dl).Count) files" | Tee-Object where.txt
-          curl.exe -L -o "$env:RUNNER_TEMP\DiskMind-Setup.exe" https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe
+          gh run download 51608107843 -R $env:GITHUB_REPOSITORY -n DiskMind-Setup -D "$env:RUNNER_TEMP"
+          "{0:N0} MB" -f ((Get-Item "$env:RUNNER_TEMP\DiskMind-Setup.exe").Length/1e6) | Tee-Object -Append where.txt
           python tmp-shots/shots.py "$env:RUNNER_TEMP\DiskMind-Setup.exe" 2>&1 | Tee-Object log.txt
       - if: always()
         shell: bash
