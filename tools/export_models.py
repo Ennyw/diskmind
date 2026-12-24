@@ -32,7 +32,8 @@ SMALL_AGREE, SMALL_COSINE = 1.0, 0.995  # storing weights in fewer bits must cha
 def store_small(src, dst, bits):
     """Save a model with its large weights stored at 16 or 8 bits, followed by the steps that widen them back to 32.
     ONNX Runtime does those once, while loading, so the maths and the speed are those of the 32-bit model.
-    At 8 bits each output channel (or row of a lookup table) gets its own scale, the one with the least error."""
+    At 8 bits every 16 weights of a layer share a scale (in a lookup table, every row does), the one with the least
+    error. Small and unusual weights stay at 16 bits: they take little room and matter most."""
     import onnx
     from onnx import TensorProto, helper, numpy_helper
     model = onnx.load(src)
@@ -46,23 +47,27 @@ def store_small(src, dst, bits):
         full = numpy_helper.to_array(t) if t.data_type == TensorProto.FLOAT else None
         if full is None or full.size < 1024 or np.abs(full).max() > np.finfo(np.float16).max:
             weights.append(t)
-        elif bits == 16 or full.ndim < 2 or full.size < 4096:
+            continue
+        table = used_by.get(t.name) == "Gather"
+        if bits == 16 or full.ndim != 2 or full.size < 4096 or not (table or used_by.get(t.name) == "MatMul" and full.shape[0] % 16 == 0):
             weights.append(numpy_helper.from_array(full.astype(np.float16), t.name + "_16"))
             widen.append(helper.make_node("Cast", [t.name + "_16"], [t.name], name=t.name + "_widen", to=TensorProto.FLOAT))
-        else:
-            axis = 0 if used_by.get(t.name) in ("Gather", "Conv") else full.ndim - 1
-            rest = tuple(i for i in range(full.ndim) if i != axis)
-            top = np.abs(full).max(axis=rest, keepdims=True) / 127
-            top[top == 0] = 1
-            scale, least = top, np.full(top.shape, np.inf)
-            for f in np.linspace(.5, 1, 26):            # clipping a rare outlier often lowers the error overall
-                off = ((np.clip(np.round(full / (top * f)), -127, 127) * (top * f) - full) ** 2).sum(axis=rest, keepdims=True)
-                scale, least = np.where(off < least, top * f, scale), np.minimum(off, least)
-            small = np.clip(np.round(full / scale), -127, 127).astype(np.int8)
-            weights += [numpy_helper.from_array(small, t.name + "_8"),
-                        numpy_helper.from_array(scale.astype(np.float32), t.name + "_scale")]
-            widen += [helper.make_node("Cast", [t.name + "_8"], [t.name + "_wide"], name=t.name + "_widen", to=TensorProto.FLOAT),
-                      helper.make_node("Mul", [t.name + "_wide", t.name + "_scale"], [t.name], name=t.name + "_rescale")]
+            continue
+        groups, axis = (full, 1) if table else (full.reshape(-1, 16, full.shape[1]), 1)
+        top = np.abs(groups).max(axis=axis, keepdims=True) / 127
+        top[top == 0] = 1
+        scale, least = top, np.full(top.shape, np.inf)
+        for f in np.linspace(.7, 1, 16):            # clipping a rare outlier often lowers the error overall
+            off = ((np.clip(np.round(groups / (top * f)), -127, 127) * (top * f) - groups) ** 2).sum(axis=axis, keepdims=True)
+            scale, least = np.where(off < least, top * f, scale), np.minimum(off, least)
+        small = np.clip(np.round(groups / scale), -127, 127).astype(np.int8)
+        n = t.name
+        weights += [numpy_helper.from_array(small, n + "_8"), numpy_helper.from_array(scale.astype(np.float16), n + "_scale"),
+                    numpy_helper.from_array(np.array(full.shape, np.int64), n + "_shape")]
+        widen += [helper.make_node("Cast", [n + "_8"], [n + "_a"], name=n + "_widen", to=TensorProto.FLOAT),
+                  helper.make_node("Cast", [n + "_scale"], [n + "_b"], name=n + "_widen_scale", to=TensorProto.FLOAT),
+                  helper.make_node("Mul", [n + "_a", n + "_b"], [n + "_c"], name=n + "_rescale"),
+                  helper.make_node("Reshape", [n + "_c", n + "_shape"], [n], name=n + "_regroup")]
     nodes = widen + list(graph.node)
     del graph.initializer[:], graph.node[:]
     graph.initializer.extend(weights)
