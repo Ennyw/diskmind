@@ -108,8 +108,9 @@ Every tidy is in History with an Undo button. These rules are covered by [the te
 
 ### Windows protected your PC
 
-Windows SmartScreen may display this warning because the installer is
-unsigned. Leave the installer closed while you check the download.
+This appears because DiskMind isn't code-signed yet. To continue, choose **More info**, then **Run anyway**.
+
+To check your download first, leave the installer closed and follow these steps:
 
 1. Open the [release](https://github.com/Ennyw/diskmind/releases) for the
    exact version you downloaded. Save `SHA256SUMS.txt` beside `DiskMind-Setup.exe`.
