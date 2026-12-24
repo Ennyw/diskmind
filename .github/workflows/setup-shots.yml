@@ -1,0 +1,28 @@
+name: setup screenshots (temporary)
+on:
+  push:
+    branches: [setup-screenshots]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install pillow==11.0.0
+      - shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1600 -Height 1000 -Force } catch { "resolution: $_" }
+          python demo/make_demo.py "$env:USERPROFILE\Downloads"
+          (Get-ChildItem "$env:USERPROFILE\Downloads").Count
+          curl.exe -L -o "$env:RUNNER_TEMP\DiskMind-Setup.exe" https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe
+          python tmp-shots/shots.py "$env:RUNNER_TEMP\DiskMind-Setup.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shots
+          path: shots
