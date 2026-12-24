@@ -59,7 +59,8 @@ jobs:
           $v = python -c "import diskmind;print(diskmind.__version__)"
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" packaging\diskmind.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
-          "{0:N0} MB" -f ((Get-Item dist\DiskMind-Setup.exe).Length / 1MB)
+          $r = Get-Content build\models\report.json | ConvertFrom-Json
+          "::notice title=DiskMind-Setup.exe::{0:N0} MB, models: {1}" -f ((Get-Item dist\DiskMind-Setup.exe).Length / 1e6), ($r.shipped | ConvertTo-Json -Compress)
       - name: Install silently, self-test, uninstall
         shell: pwsh
         run: |

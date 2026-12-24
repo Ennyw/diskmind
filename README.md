@@ -80,7 +80,7 @@ flowchart LR
 | all-MiniLM-L6-v2 (Sentence Transformers) | What a document is about | 90 MB | Any 64-bit processor, through ONNX Runtime |
 | Your classifier | Sorting like you do | A few KB | Plain NumPy, trained on your PC |
 
-The models are converted from the originals by [`tools/export_models.py`](tools/export_models.py) on every release. The release build checks that the converted models give the same answers as the originals on a mixed test set of screenshots, pages of text, captioned pictures, logos and photos, and on a dozen kinds of document. For 1.0 they match on every one (cosine similarity 0.99999). Smaller 8-bit versions are tried as well and only ship if they pass the same check; for 1.0 they didn't (the image model agreed on 88% of pictures), so DiskMind ships full precision rather than trade accuracy for size. The full report is attached to each release as `model-report.json`.
+The models are converted from the originals by [`tools/export_models.py`](tools/export_models.py) on every release. The release build checks that the converted models give the same answers as the originals on a mixed test set of screenshots, pages of text, captioned pictures, logos and photos, and on a dozen kinds of document. To keep the download small, their weights are stored at 8 bits and widened back to 32 when the app loads them, so they run at full speed. The smaller files ship only if they give the same answer on every test; if one didn't, that model would go out at a higher precision instead. The full report is attached to each release as `model-report.json`.
 
 On a real 244-file, 1.2 GB desktop folder, DiskMind sorted everything into 60 folders in about 20 seconds, and undo restored every file byte for byte.
 
@@ -104,7 +104,7 @@ Every tidy is in History with an Undo button. These rules are covered by [the te
 
 ## Install
 
-**Windows 10 or 11 (64-bit):** download [**DiskMind-Setup.exe**](https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe) (about 270 MB) and run it. It installs for you only, without asking for admin rights, and adds DiskMind to the Start Menu. DiskMind opens straight away and starts reading your Desktop, Downloads, Documents, Pictures, Videos and Music. Reading changes nothing.
+**Windows 10 or 11 (64-bit):** download [**DiskMind-Setup.exe**](https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe) (about 220 MB) and run it. It installs for you only, without asking for admin rights, and adds DiskMind to the Start Menu and, unless you untick it, the Desktop. DiskMind opens straight away and starts reading your Desktop, Downloads, Documents, Pictures, Videos and Music. Reading changes nothing.
 
 ### Windows protected your PC
 

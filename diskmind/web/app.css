@@ -244,7 +244,7 @@ button.tile:hover { background: var(--tile-hi); }
   -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%); }
 .tile.accent::before { content: ""; position: absolute; right: -60px; bottom: -90px; width: 260px; height: 260px; border-radius: 50%;
   border: 34px solid rgba(255, 255, 255, .16); box-shadow: 0 0 0 40px rgba(255, 255, 255, .06); pointer-events: none; }
-.tile.accent > * { position: relative; }
+.tile.accent > :not(.corner) { position: relative; }
 button.tile.accent:hover { filter: brightness(1.05); }
 .accent .label { color: var(--on-accent); }
 .accent .big { font-family: var(--display); font-size: 34px; font-weight: 400; letter-spacing: -.02em; line-height: 1.05; margin: auto 0 0; overflow-wrap: anywhere; }
