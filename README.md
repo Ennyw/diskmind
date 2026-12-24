@@ -106,7 +106,26 @@ Every tidy is in History with an Undo button. These rules are covered by [the te
 
 **Windows 10 or 11 (64-bit):** download [**DiskMind-Setup.exe**](https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe) (about 270 MB) and run it. It installs for you only, without asking for admin rights, and adds DiskMind to the Start Menu. DiskMind opens straight away and starts reading your Desktop, Downloads, Documents, Pictures, Videos and Music. Reading changes nothing.
 
-DiskMind isn't code-signed yet, so Windows SmartScreen may say it "protected your PC". Choose **More info**, then **Run anyway**. Each release lists SHA-256 checksums so you can check your download.
+### Windows protected your PC
+
+Windows SmartScreen may display this warning because the installer is
+unsigned. Leave the installer closed while you check the download.
+
+1. Open the [release](https://github.com/Ennyw/diskmind/releases) for the
+   exact version you downloaded. Save `SHA256SUMS.txt` beside `DiskMind-Setup.exe`.
+2. Open PowerShell in that folder and run:
+
+   ```powershell
+   (Get-FileHash -Algorithm SHA256 -LiteralPath .\DiskMind-Setup.exe).Hash
+   Select-String -SimpleMatch 'DiskMind-Setup.exe' -Path .\SHA256SUMS.txt
+   ```
+
+3. Compare all 64 characters against the installer entry, ignoring letter
+   case. If the entry is missing or the hashes differ, stop and check the
+   release and filename. A match confirms the file matches the published
+   checksum. It does not verify the publisher's identity.
+4. If you trust the release and choose to proceed, open the installer and
+   select **More info → Run anyway**. Leave SmartScreen enabled.
 
 Uninstalling removes the app but keeps `%USERPROFILE%\.diskmind` (settings, history and what DiskMind has learned), so past tidies can still be undone if you reinstall.
 
