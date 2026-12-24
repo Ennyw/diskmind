@@ -29,6 +29,9 @@ UninstallDisplayName=DiskMind
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+; drawn from the app icon by make_wizard_images.py; Setup picks the size that suits the screen
+WizardImageFile=wizard-side-100.bmp,wizard-side-150.bmp,wizard-side-200.bmp,wizard-side-250.bmp
+WizardSmallImageFile=wizard-corner-100.bmp,wizard-corner-150.bmp,wizard-corner-200.bmp,wizard-corner-250.bmp
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
@@ -42,7 +45,7 @@ Type: files; Name: "{autodesktop}\Mise.lnk"
 Type: files; Name: "{userprograms}\Mise.lnk"
 
 [Tasks]
-Name: "desktopicon"; Description: "Add DiskMind to the Desktop"; Flags: unchecked
+Name: "desktopicon"; Description: "Add DiskMind to the Desktop"
 
 [Files]
 Source: "..\dist\DiskMind\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

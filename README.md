@@ -104,7 +104,7 @@ Every tidy is in History with an Undo button. These rules are covered by [the te
 
 ## Install
 
-**Windows 10 or 11 (64-bit):** download [**DiskMind-Setup.exe**](https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe) (about 220 MB) and run it. It installs for you only, without asking for admin rights, and adds DiskMind to the Start Menu. DiskMind opens straight away and starts reading your Desktop, Downloads, Documents, Pictures, Videos and Music. Reading changes nothing.
+**Windows 10 or 11 (64-bit):** download [**DiskMind-Setup.exe**](https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe) (about 220 MB) and run it. It installs for you only, without asking for admin rights, and adds DiskMind to the Start Menu and, unless you untick it, the Desktop. DiskMind opens straight away and starts reading your Desktop, Downloads, Documents, Pictures, Videos and Music. Reading changes nothing.
 
 ### Windows protected your PC
 

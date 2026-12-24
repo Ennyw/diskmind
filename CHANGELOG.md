@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.7.2 (2026-12-24)
 
-- A much smaller download. The AI models' weights are now stored at 8 bits and widened back when DiskMind
+- The installer adds a Desktop shortcut unless you untick it, and shows DiskMind's own icon.
+- The download is half the size: about 220 MB instead of 442 MB. The AI models' weights are now stored at 8 bits and widened back when DiskMind
   loads them, so sorting and searching run at the same speed. The release build ships them only if they
   give the same answer as the originals on every test picture, document and search.
 - The *Keep it tidy* switch and the icon on the orange card sit in the corner again, not over the text.
