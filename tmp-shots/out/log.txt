@@ -1,0 +1,31 @@
+wizard after 1.4s
+['Select Additional Tasks', 'Which additional tasks should be performed?', 'Select the additional tasks you would like Setup to perform while installing DiskMind, then click Next.', '&Next', 'Cancel']
+1 setup [('Setup - DiskMind 1.7.1', 'TWizardForm'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+press &Next
+['Ready to Install', 'Setup is now ready to begin installing DiskMind on your computer.', 'Click Install to continue with the installation.', '&Back', '&Install', 'Cancel']
+2 setup [('Setup - DiskMind 1.7.1', 'TWizardForm'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+press &Install
+['Preparing to Install', 'Setup is preparing to install DiskMind on your computer.', 'Cancel']
+3 setup [('Setup - DiskMind 1.7.1', 'TWizardForm'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+['Installing', 'Please wait while Setup installs DiskMind on your computer.', 'Extracting files...', 'C:\\Users\\runneradmin\\AppData\\Local\\Programs\\DiskMind\\models\\clip_text.onnx', 'Cancel']
+4 setup [('Setup - DiskMind 1.7.1', 'TWizardForm'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+['Installing', 'Please wait while Setup installs DiskMind on your computer.', 'Creating shortcuts...', 'C:\\...\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\DiskMind.lnk', 'Cancel']
+5 setup [('Setup - DiskMind 1.7.1', 'TWizardForm'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+press &Finish
+installed after 32.0s
+app +3s True
+6 app [('DiskMind', 'Chrome_WidgetWin_1'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+app +8s True
+7 app [('DiskMind', 'Chrome_WidgetWin_1'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+app +15s True
+8 app [('DiskMind', 'Chrome_WidgetWin_1'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+app +26s True
+9 app [('DiskMind', 'Chrome_WidgetWin_1'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+app +42s True
+10 app [('DiskMind', 'Chrome_WidgetWin_1'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+app +68s True
+11 app [('DiskMind', 'Chrome_WidgetWin_1'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+app +109s True
+12 app [('DiskMind', 'Chrome_WidgetWin_1'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
+app +170s True
+13 app [('DiskMind', 'Chrome_WidgetWin_1'), ('C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'CASCADIA_HOSTING_WINDOW_CLASS'), ('System Properties', '#32770'), ('Program Manager', 'Progman')]
