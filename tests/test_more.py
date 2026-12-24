@@ -220,8 +220,21 @@ class Find(unittest.TestCase):
         self.assertEqual(self.names("zombie video"), [])
 
     def test_a_time_filters(self):
-        self.assertEqual(self.names("documents from this year") if time.localtime().tm_yday > 45 else ["Booking.pdf"], ["Booking.pdf"])
-        self.assertEqual(self.names("this week"), ["holiday.mp4", "Zombie character, 24 Sep 2022.png"])
+        import datetime as dt
+        when = find._when
+
+        def names_on(now, q):                       # a fixed day, so the result doesn't depend on when the tests run
+            for f, days in zip(self.files, (3, 40, 2, 400)):
+                f["mtime"] = (now - dt.timedelta(days=days)).timestamp()
+            with mock.patch.object(find, "_when", lambda text: when(text, now)):
+                return self.names(q)
+
+        friday, monday = dt.datetime(2026, 12, 18, 15, 0), dt.datetime(2026, 12, 21, 15, 0)
+        recent = ["holiday.mp4", "Zombie character, 24 Sep 2022.png"]
+        self.assertEqual(names_on(friday, "documents from this year"), ["Booking.pdf"])
+        self.assertEqual(names_on(friday, "this week"), recent)
+        self.assertEqual(names_on(monday, "this week"), [])  # the week starts on Monday
+        self.assertEqual(names_on(monday, "last week"), recent)
 
     def test_the_reason_says_what_it_was_called(self):
         r = find.search("zombie")[0]
