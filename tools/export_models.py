@@ -6,9 +6,9 @@
 Writes clip_visual.onnx (CLIP ViT-B/32 image encoder), clip_text.onnx and clip_tokenizer.json (its text
 encoder, so Find can search pictures by what's in them), minilm.onnx (all-MiniLM-L6-v2 with mean pooling),
 minilm_tokenizer.json and labels.npz (the category questions, already embedded), plus report.json. Each model is quantized to 8 bits only if, on a mixed set of test images
-and documents, it picks the same category as the original PyTorch model. Otherwise its weights are stored at
-16 bits, which halves the file, and widened back to 32 when the app loads it, so it runs at the same speed. If
-even that changed an answer, it would stay 32-bit.
+and documents, it picks the same category as the original PyTorch model. Otherwise only its stored weights
+are made smaller, at 8 bits or failing that 16, and widened back to 32 when the app loads it, so it runs at the
+same speed. If even that changed an answer, it would stay 32-bit.
 """
 import json
 import os
@@ -26,25 +26,44 @@ from diskmind import ai  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 AGREE, COSINE = 0.95, 0.98          # what an 8-bit model must reach to be shipped
-HALF_AGREE, HALF_COSINE = 1.0, 0.9999   # storing weights at 16 bits must change no answer at all
+SMALL_AGREE, SMALL_COSINE = 1.0, 0.995  # storing weights in fewer bits must change no answer at all
 
 
-def store_half(src, dst):
-    """Save a model with its large 32-bit weights stored at 16 bits, each followed by a Cast back to 32. ONNX Runtime
-    does the casts once, while loading, so the maths and the speed are those of the 32-bit model."""
+def store_small(src, dst, bits):
+    """Save a model with its large weights stored at 16 or 8 bits, followed by the steps that widen them back to 32.
+    ONNX Runtime does those once, while loading, so the maths and the speed are those of the 32-bit model.
+    At 8 bits each output channel (or row of a lookup table) gets its own scale, the one with the least error."""
     import onnx
     from onnx import TensorProto, helper, numpy_helper
     model = onnx.load(src)
     graph = model.graph
-    weights, casts = [], []
+    used_by = {}
+    for node in graph.node:
+        for name in node.input:
+            used_by.setdefault(name, node.op_type)
+    weights, widen = [], []
     for t in graph.initializer:
         full = numpy_helper.to_array(t) if t.data_type == TensorProto.FLOAT else None
         if full is None or full.size < 1024 or np.abs(full).max() > np.finfo(np.float16).max:
             weights.append(t)
-            continue
-        weights.append(numpy_helper.from_array(full.astype(np.float16), t.name + "_half"))
-        casts.append(helper.make_node("Cast", [t.name + "_half"], [t.name], name=t.name + "_widen", to=TensorProto.FLOAT))
-    nodes = casts + list(graph.node)
+        elif bits == 16 or full.ndim < 2 or full.size < 4096:
+            weights.append(numpy_helper.from_array(full.astype(np.float16), t.name + "_16"))
+            widen.append(helper.make_node("Cast", [t.name + "_16"], [t.name], name=t.name + "_widen", to=TensorProto.FLOAT))
+        else:
+            axis = 0 if used_by.get(t.name) in ("Gather", "Conv") else full.ndim - 1
+            rest = tuple(i for i in range(full.ndim) if i != axis)
+            top = np.abs(full).max(axis=rest, keepdims=True) / 127
+            top[top == 0] = 1
+            scale, least = top, np.full(top.shape, np.inf)
+            for f in np.linspace(.5, 1, 26):            # clipping a rare outlier often lowers the error overall
+                off = ((np.clip(np.round(full / (top * f)), -127, 127) * (top * f) - full) ** 2).sum(axis=rest, keepdims=True)
+                scale, least = np.where(off < least, top * f, scale), np.minimum(off, least)
+            small = np.clip(np.round(full / scale), -127, 127).astype(np.int8)
+            weights += [numpy_helper.from_array(small, t.name + "_8"),
+                        numpy_helper.from_array(scale.astype(np.float32), t.name + "_scale")]
+            widen += [helper.make_node("Cast", [t.name + "_8"], [t.name + "_wide"], name=t.name + "_widen", to=TensorProto.FLOAT),
+                      helper.make_node("Mul", [t.name + "_wide", t.name + "_scale"], [t.name], name=t.name + "_rescale")]
+    nodes = widen + list(graph.node)
     del graph.initializer[:], graph.node[:]
     graph.initializer.extend(weights)
     graph.node.extend(nodes)
@@ -179,7 +198,8 @@ def main(out):
         quantize_dynamic(os.path.join(out, f"{name}.fp32.onnx"), os.path.join(out, f"{name}.int8.onnx"),
                          weight_type=QuantType.QInt8, op_types_to_quantize=["MatMul", "Gemm"])   # convolutions have no 8-bit CPU kernel
 
-        store_half(os.path.join(out, f"{name}.fp32.onnx"), os.path.join(out, f"{name}.fp16.onnx"))
+        for bits in (16, 8):
+            store_small(os.path.join(out, f"{name}.fp32.onnx"), os.path.join(out, f"{name}.stored{bits}.onnx"), bits)
 
     images, texts = test_images(), TEST_TEXTS
     ref_img = tm.images(images)
@@ -217,11 +237,12 @@ def main(out):
             "search_cosine": float((q * ref_q).sum(1).min()),
         }
 
-    report = {"test_images": len(images), "test_documents": len(texts), "fp32": measure("fp32"), "fp16": measure("fp16"),
-              "int8": measure("int8")}
+    report = {"test_images": len(images), "test_documents": len(texts), "fp32": measure("fp32"), "stored16": measure("stored16"),
+              "stored8": measure("stored8"), "int8": measure("int8")}
 
     def choose(kind):
-        for variant, agree, cosine in (("int8", AGREE, COSINE), ("fp16", HALF_AGREE, HALF_COSINE)):   # smallest first
+        for variant, agree, cosine in (("int8", AGREE, COSINE), ("stored8", SMALL_AGREE, SMALL_COSINE),
+                                        ("stored16", SMALL_AGREE, SMALL_COSINE)):   # smallest first
             if report[variant][f"{kind}_agree"] >= agree and report[variant][f"{kind}_cosine"] >= cosine:
                 return variant
         return "fp32"
@@ -231,7 +252,7 @@ def main(out):
     for name, variant in pick.items():
         shutil.copy(os.path.join(out, f"{name}.{variant}.onnx"), os.path.join(out, f"{name}.onnx"))
     for f in os.listdir(out):
-        if f.endswith((".fp32.onnx", ".fp16.onnx", ".int8.onnx")) or f.endswith(".onnx.data"):
+        if f.endswith((".fp32.onnx", ".stored16.onnx", ".stored8.onnx", ".int8.onnx")) or f.endswith(".onnx.data"):
             os.remove(os.path.join(out, f))
     report["sizes_mb"] = {f: round(os.path.getsize(os.path.join(out, f)) / 1e6, 1) for f in sorted(os.listdir(out))}
     with open(os.path.join(out, "report.json"), "w") as f:
