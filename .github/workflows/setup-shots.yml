@@ -2,8 +2,9 @@ name: setup screenshots (temporary)
 on:
   push:
     branches: [setup-screenshots]
+    paths: ['tmp-shots/shots.py', '.github/workflows/setup-shots.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   shots:
     runs-on: windows-latest
@@ -20,9 +21,10 @@ jobs:
           python demo/make_demo.py "$env:USERPROFILE\Downloads"
           (Get-ChildItem "$env:USERPROFILE\Downloads").Count
           curl.exe -L -o "$env:RUNNER_TEMP\DiskMind-Setup.exe" https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe
-          python tmp-shots/shots.py "$env:RUNNER_TEMP\DiskMind-Setup.exe"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: shots
-          path: shots
+          python tmp-shots/shots.py "$env:RUNNER_TEMP\DiskMind-Setup.exe" 2>&1 | Tee-Object log.txt
+      - if: always()
+        shell: bash
+        run: |
+          mkdir -p tmp-shots/out && cp shots/*.png log.txt tmp-shots/out/ || true
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f tmp-shots/out && git commit -qm "Screenshots" && git push
