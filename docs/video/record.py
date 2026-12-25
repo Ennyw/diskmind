@@ -57,6 +57,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 secs = mp4.write(out, head, video, audio)
                 print(f"saved docs/DiskMind-launch.mp4 ({os.path.getsize(out) / 1e6:.1f} MB, {secs:.1f} s, "
                       f"{len(video)} frames at {head['fps']} fps)")
+                if os.path.getsize(out) > 10e6:
+                    print("GitHub only plays videos under 10 MB. Before committing, shrink it with ffmpeg, in two "
+                          "passes at -b:v 1380k with -b:a 128k")
             done.set()
         elif self.path.startswith("/error"):
             print("the film page failed:", body.decode(errors="replace"))
