@@ -11,7 +11,7 @@ Find any file by describing it, like *bank letter from March* or *someone wearin
 <sub>DiskMind was called Mise until version 1.7. Upgrading keeps your settings and history.</sub>
 
 [![Download for Windows](https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-DiskMind--Setup.exe-111111?style=for-the-badge)](https://github.com/Ennyw/diskmind/releases/latest/download/DiskMind-Setup.exe)
-[![Watch the film](https://img.shields.io/badge/%E2%96%B6%20Watch%20the%2048%20second%20film-555555?style=for-the-badge)](docs/DiskMind-launch.mp4)
+[![Watch the film](https://img.shields.io/badge/%E2%96%B6%20Watch%20the%2048%20second%20film-555555?style=for-the-badge)](https://cdn.jsdelivr.net/gh/Ennyw/diskmind@main/docs/DiskMind-launch.mp4)
 
 [![tests](https://github.com/Ennyw/diskmind/actions/workflows/ci.yml/badge.svg)](https://github.com/Ennyw/diskmind/actions/workflows/ci.yml)
 [![windows app](https://github.com/Ennyw/diskmind/actions/workflows/release.yml/badge.svg)](https://github.com/Ennyw/diskmind/actions/workflows/release.yml)
@@ -20,7 +20,7 @@ Find any file by describing it, like *bank letter from March* or *someone wearin
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-black)
 ![license](https://img.shields.io/badge/license-MIT-black)
 
-<a href="docs/DiskMind-launch.mp4"><img src="docs/launch-preview.gif" alt="From the launch film: a pile of 244 files streams into seven drawers while a counter of loose files drops to two" width="760"></a>
+<a href="https://cdn.jsdelivr.net/gh/Ennyw/diskmind@main/docs/DiskMind-launch.mp4"><img src="docs/launch-preview.gif" alt="From the launch film: a pile of 244 files streams into seven drawers while a counter of loose files drops to two" width="760"></a>
 
 <sub>From the launch film: 244 files put away in seconds. Click for the whole film, with sound. Every file name in it is made up.</sub>
 
