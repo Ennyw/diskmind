@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import sys
+import threading
 import warnings
 
 import numpy as np
@@ -37,6 +38,7 @@ def read_json(path):
         return json.load(f)
 
 
+from .core import picture_formats, write_json  # noqa: E402
 from .home import HOME as DISKMIND_HOME  # noqa: E402  (~/.diskmind, moved from ~/.mise if needed)
 CLIP_ID, TEXT_ID = "openai/clip-vit-base-patch32", "sentence-transformers/all-MiniLM-L6-v2"
 
@@ -256,12 +258,19 @@ def _load(cls, repo):
 
 
 _models = None
+_loading = threading.Lock()        # tidying and Find both ask at start-up: load one copy, not two
 
 
 def models():
     global _models
-    if _models is None:
-        _models = OnnxModels() if BACKEND == "onnx" else TorchModels()
+    with _loading:
+        if _models is None:
+            try:
+                _models = OnnxModels() if BACKEND == "onnx" else TorchModels()
+            except ImportError:
+                raise
+            except Exception as e:       # damaged model files, no memory, no connection for the first download
+                raise ImportError(f"the AI models couldn't be loaded: {e}") from e
     return _models
 
 
@@ -282,7 +291,7 @@ def image_embeddings(paths, batch=16, progress=None):
         imgs, idx = [], []
         for j, path in enumerate(paths[i:i + batch]):
             try:
-                with Image.open(path) as im:          # closed straight away, so files can be moved later
+                with Image.open(path, formats=picture_formats()) as im:          # closed straight away, so files can be moved later
                     im.seek(0)
                     im.thumbnail((448, 448))
                     imgs.append(im.convert("RGB")); idx.append(i + j)
@@ -389,16 +398,15 @@ MEMORY = os.path.join(DISKMIND_HOME, "memory.json")
 
 def load_memory():
     if os.path.exists(MEMORY):
-        return read_json(MEMORY)
+        try:
+            return {"image": [], "doc": [], **read_json(MEMORY)}
+        except (ValueError, TypeError):          # damaged: sort without it, but keep the file to look at
+            os.replace(MEMORY, MEMORY + ".damaged")
     return {"image": [], "doc": []}
 
 
 def save_memory(mem):
-    os.makedirs(DISKMIND_HOME, exist_ok=True)
-    tmp = MEMORY + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(mem, f)
-    os.replace(tmp, MEMORY)
+    write_json(MEMORY, mem)
 
 
 def memory_stats():

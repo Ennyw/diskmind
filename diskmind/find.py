@@ -12,7 +12,6 @@ actually in the image, so "red car at the beach" finds the photo even if nobody 
 """
 import calendar
 import datetime as dt
-import json
 import os
 import re
 import threading
@@ -59,6 +58,7 @@ class Index:
     has_img = None               # bool [n]
     built = 0.0
     building = False
+    seen = {}                    # what the AI was told about a file -> its place in emb, so nothing is read twice
     done = total = 0
 
 
@@ -134,10 +134,11 @@ def _load_cache():
 def _save_cache():
     try:
         os.makedirs(core.HOME, exist_ok=True)
-        with open(INDEX + ".json.tmp", "w", encoding="utf-8") as f:
-            json.dump({"labels": Index.labels}, f)
-        os.replace(INDEX + ".json.tmp", INDEX + ".json")
-        if Index.pics:
+        core.write_json(INDEX + ".json", {"labels": Index.labels})
+        if not Index.pics:                       # nothing left to remember: don't keep old pictures' details around
+            if os.path.exists(INDEX + "-pics.npz"):
+                os.remove(INDEX + "-pics.npz")
+        else:
             paths = list(Index.pics)
             np.savez(INDEX + "-pics.tmp.npz", paths=np.array(paths), sig=np.array([Index.pics[p][:2] for p in paths], np.float64),
                      emb=np.stack([Index.pics[p][2] for p in paths]).astype(np.float16))
@@ -173,7 +174,7 @@ def build(places):
             with Index.lock:
                 Index.files, Index.emb = files, None
         _label(files)
-        emb = _embed(files)
+        emb, seen = _embed(files)
         img, has = None, None
         if Index.pics:
             img = np.zeros((len(files), 512), np.float16)
@@ -182,10 +183,12 @@ def build(places):
                 got = Index.pics.get(f["path"])
                 if got and got[0] == f["size"] and abs(got[1] - f["mtime"]) < 1:
                     img[i], has[i] = got[2], True
-        keep = {f["path"] for f in files}                 # forget pictures that are gone
+        keep = {f["path"] for f in files}                 # forget files that are gone, and what they said
+        Index.labels = {p: v for p, v in Index.labels.items() if p in keep}
         Index.pics = {p: v for p, v in Index.pics.items() if p in keep}
         with Index.lock:
             Index.files, Index.emb, Index.img, Index.has_img, Index.built = files, emb, img, has, time.time()
+            Index.seen = seen
         _save_cache()
     finally:
         Index.building = False
@@ -245,11 +248,14 @@ def _embed(files):
         from . import ai
         m = ai.models()
     except Exception:
-        return None
-    out = np.zeros((len(files), 384), np.float16)
+        return None, {}
+    out, seen = np.zeros((len(files), 384), np.float16), {}
     for i, f in enumerate(files):
-        out[i] = m.text(_text(f)[:400])
-    return out
+        t = _text(f)[:400]
+        old = Index.seen.get(t)
+        out[i] = Index.emb[old] if old is not None and Index.emb is not None else m.text(t)
+        seen[t] = i
+    return out, seen
 
 
 # ---------------------------------------------------------------- searching
@@ -338,8 +344,12 @@ def search(q, limit=24):
             out.append((s, i, pic is not None and pic[i] >= PIC_MIN))
     out.sort(reverse=True)
     res = []
-    for s, i, seen in out[:limit]:
+    for s, i, seen in out:
+        if len(res) == limit:
+            break
         f = files[i]
+        if not os.path.lexists(f["path"]):       # deleted or moved since DiskMind last looked
+            continue
         why = []
         if seen:
             why.append("The picture matches what you typed")

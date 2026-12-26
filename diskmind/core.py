@@ -121,11 +121,19 @@ def screen_sized(path):
     return bool(wh and (wh in SCREEN_SIZES or (wh[1], wh[0]) in SCREEN_SIZES))
 
 
+def picture_formats():
+    """the kinds of picture DiskMind reads. Pillow goes by what's inside a file, not its name, and knows dozens of rare
+    formats (one hands the file to another program), so a download called .png can't pick any of those."""
+    from PIL import Image
+    Image.init()
+    return [f for f in ("PNG", "JPEG", "MPO", "WEBP", "GIF", "BMP", "DIB", "TIFF", "PSD", "HEIF", "AVIF") if f in Image.OPEN]
+
+
 def jpeg_has_camera_exif(path):
     """photos from a phone or camera record its make or model (EXIF tags 271/272)"""
     try:
         from PIL import Image
-        with Image.open(path) as im:
+        with Image.open(path, formats=picture_formats()) as im:
             ex = im.getexif()
             return bool(ex.get(271) or ex.get(272))
     except ImportError:

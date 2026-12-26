@@ -132,6 +132,15 @@ class Deleting(unittest.TestCase):
         self.assertIn("installed app or game", space.deletable(data))
         self.assertIn("installed app or game", space.deletable(other))
 
+    def test_refuses_a_folder_an_installed_app_lives_in(self):
+        games = os.path.join(self.tmp, "Games")
+        inside = write(os.path.join(games, "Thing", "data.bin"))
+        other = write(os.path.join(self.tmp, "mine.zip"))
+        with mock.patch.dict(space._places, {"at": time.time(), "dirs": [os.path.join(games, "Thing"), os.path.expanduser("~")]}):
+            self.assertIn("installed app", space.deletable(games))
+            self.assertIn("installed app", space.deletable(inside))
+            self.assertIsNone(space.deletable(other) if not space.part_of_app(other) else None)
+
     def test_an_everyday_place_itself_is_refused(self):
         from diskmind import server
         place = os.path.join(self.tmp, "Downloads")
@@ -195,6 +204,9 @@ class Find(unittest.TestCase):
         f = lambda name, kind, days, **kw: {"path": "C:\\x\\" + name, "name": name, "where": "Downloads", "size": 1,
                                             "mtime": now - days * 86400, "kind": kind, "cloud": False, "was": None,
                                             "moved": None, "label": None, **kw}
+        there = mock.patch.object(find.os.path, "lexists", return_value=True)       # made-up files, so nobody looks for them
+        there.start()
+        self.addCleanup(there.stop)
         self.files = [
             f("Zombie character, 24 Sep 2022.png", "Images", 3, was="download (3).png", label="Looks like a zombie character"),
             f("Booking.pdf", "Documents", 40, label="Hotel booking confirmation. Check-in 3pm"),
@@ -209,6 +221,10 @@ class Find(unittest.TestCase):
 
     def names(self, q):
         return [r["name"] for r in find.search(q)]
+
+    def test_a_file_that_is_gone_is_not_shown(self):
+        with mock.patch.object(find.os.path, "lexists", return_value=False):
+            self.assertEqual(self.names("zombie"), [])
 
     def test_words_find_what_the_ai_saw_and_the_old_name(self):
         self.assertEqual(self.names("zombie"), ["Zombie character, 24 Sep 2022.png"])
@@ -286,10 +302,6 @@ class Find(unittest.TestCase):
         self.assertIsNone(find._when("cat picture", now))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RenamedHome(unittest.TestCase):
     """DiskMind was called Mise: its ~/.mise folder must move to ~/.diskmind with everything in it."""
 
@@ -330,3 +342,136 @@ class RenamedHome(unittest.TestCase):
     def test_fresh_install(self):
         from diskmind import home
         self.assertEqual(home.find_home(self.old, self.new), self.new)
+
+
+class Indexing(unittest.TestCase):
+    def test_the_index_forgets_files_that_are_gone(self):
+        tmp = tempfile.mkdtemp(prefix="diskmind-find-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        keep = write(os.path.join(tmp, "Downloads", "keep.pdf"))
+        st = os.stat(keep)
+        labels = {keep: [st.st_size, st.st_mtime, "Kept"], os.path.join(tmp, "gone.pdf"): [1, 1, "Private words from a deleted letter"]}
+        with mock.patch.multiple(find.Index, files=[], emb=None, labels=labels, pics={}, img=None, has_img=None, seen={}), \
+                mock.patch.object(find, "INDEX", os.path.join(tmp, "find")), mock.patch.dict("sys.modules", {"diskmind.ai": None}):
+            find.build([os.path.join(tmp, "Downloads")])
+        with open(os.path.join(tmp, "find.json"), encoding="utf-8") as f:
+            saved = f.read()
+        self.assertIn("Kept", saved)
+        self.assertNotIn("deleted letter", saved)
+
+
+class LocalServer(unittest.TestCase):
+    """the app's own web server, asked the way its window and a hostile website would"""
+
+    @classmethod
+    def setUpClass(cls):
+        import threading
+        from http.server import ThreadingHTTPServer
+        from diskmind import server
+        cls.server = server
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="diskmind-http-")
+        self.root = os.path.join(self.tmp, "Downloads")
+        os.makedirs(self.root)
+        s = self.server
+        for p in (mock.patch.object(core, "HISTORY", os.path.join(self.tmp, "history")),
+                  mock.patch.object(s, "CONFIG", os.path.join(self.tmp, "config.json")),
+                  mock.patch.object(s, "enqueue"), mock.patch.dict(s.Desk.folders, clear=True)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def ask(self, path, body=None, host=None, token=True):
+        import http.client
+        import json
+        c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=10)
+        self.addCleanup(c.close)
+        head = {"Host": host or f"127.0.0.1:{self.httpd.server_port}"}
+        if token:
+            head["X-DiskMind-Token"] = self.server.TOKEN
+        c.request("POST" if body is not None else "GET", path, body if isinstance(body, str) else json.dumps(body) if body is not None else None, head)
+        res = c.getresponse()
+        raw = res.read()
+        return res.status, json.loads(raw) if "json" in (res.getheader("Content-Type") or "") else raw
+
+    def scan(self):
+        plan = core.make_plan(self.root, use_ai=False)
+        self.server.folder(self.root).update(plan=plan, status="ready")
+        return plan
+
+    def test_a_website_using_its_own_name_for_this_computer_gets_nothing(self):
+        token = self.server.TOKEN
+        status, page = self.ask("/")
+        self.assertEqual((status, token.encode() in page), (200, True))
+        for path in ("/", "/app.js", "/api/desk", f"/api/thumb?t={token}&root=x&src=y"):
+            status, reply = self.ask(path, host="evil.example:8765")
+            self.assertEqual((path, status), (path, 403))
+            self.assertNotIn(token, str(reply))
+
+    def test_no_token_no_answer(self):
+        self.assertEqual(self.ask("/api/desk", token=False)[0], 403)
+        self.assertEqual(self.ask("/api/undo", {"id": "x"}, token=False)[0], 403)
+
+    def test_a_mistake_gets_a_reason_not_a_dropped_connection(self):
+        self.assertEqual(self.ask("/api/undo", "[1]")[0], 400)
+        with mock.patch.object(core, "undo", side_effect=RuntimeError("odd")):
+            status, reply = self.ask("/api/undo", {"id": "x"})
+        self.assertEqual((status, "odd" in reply["error"]), (500, True))
+
+    def test_choices_follow_the_file_when_the_folder_was_scanned_again(self):
+        write(os.path.join(self.root, "b.pdf"))
+        shown = self.scan()["moves"]
+        write(os.path.join(self.root, "a.zip"))                 # arrives while you're choosing, and takes b.pdf's old number
+        self.scan()
+        chosen = [{"src": m["src"], "size": m["size"], "mtime": m["mtime"], "dest": "Bills/March.pdf", "skip": False} for m in shown]
+        status, reply = self.ask("/api/apply", {"root": self.root, "moves": chosen})
+        self.assertEqual((status, reply["left"]), (200, 0))
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "Bills", "March.pdf")))
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "a.zip")), "a file you haven't seen stays put")
+
+    def test_a_file_that_changed_since_you_chose_stays_put(self):
+        f = write(os.path.join(self.root, "b.pdf"))
+        m = self.scan()["moves"][0]
+        write(f, 99)
+        self.scan()
+        status, _ = self.ask("/api/apply", {"root": self.root, "moves": [{"src": "b.pdf", "size": m["size"], "mtime": m["mtime"], "dest": m["dest"]}]})
+        self.assertEqual(status, 409)
+        self.assertTrue(os.path.isfile(f))
+
+    def test_keep_it_tidy_leaves_alone_what_you_undid(self):
+        s = self.server
+        f = write(os.path.join(self.root, "b.pdf"))
+        old = time.time() - 300
+        os.utime(f, (old, old))
+        s.save_config({"watch": [self.root], "keep_tidy": {"on": True, "since": old - 60}})
+        self.scan()
+        s.auto_put_away(s.folder(self.root))
+        self.assertFalse(os.path.exists(f))
+        core.undo(core.history()[0]["id"])
+        self.scan()
+        s.auto_put_away(s.folder(self.root))
+        self.assertTrue(os.path.exists(f), "you undid that, so it stays")
+
+    def test_damaged_settings_and_a_damaged_running_note_do_not_stop_it(self):
+        from diskmind import window
+        for text in ("", "[]", '{"port": '):
+            with open(self.server.CONFIG, "w") as f:
+                f.write(text)
+            self.assertEqual(self.server.load_config(), {})
+            with mock.patch.object(window, "RUNNING", self.server.CONFIG):
+                with open(self.server.CONFIG, "w") as f:
+                    f.write(text)
+                self.assertIsNone(window.already_running())
+                window.mark_stopped()
+
+
+if __name__ == "__main__":
+    unittest.main()

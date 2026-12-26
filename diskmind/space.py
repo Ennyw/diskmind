@@ -8,7 +8,6 @@ Deleting only ever goes to the Recycle Bin, never straight off the disk, and Win
 folders are refused: apps go through their own uninstaller instead (see apps.py).
 """
 import heapq
-import json
 import os
 import string
 import threading
@@ -191,11 +190,7 @@ def _run(roots):
 
 def save():
     try:
-        os.makedirs(core.HOME, exist_ok=True)
-        tmp = CACHE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"finished": Scan.finished, "drives": Scan.drives, "top": Scan.top, "found": Scan.found}, f)
-        os.replace(tmp, CACHE)
+        core.write_json(CACHE, {"finished": Scan.finished, "drives": Scan.drives, "top": Scan.top, "found": Scan.found})
     except OSError:
         pass
 
@@ -324,10 +319,31 @@ def deletable(path):
     why = core.protected(path) if os.path.isdir(path) else None
     if why and "code project" not in why:
         return "That looks like a program's own folder. Uninstall the app from Apps instead."
-    app = part_of_app(path)
-    if app:
+    if part_of_app(path) or holds_app(path):
         return "That's part of an installed app or game. Deleting it would break it, so uninstall it from Apps instead."
     return None
+
+
+_places = {"at": 0.0, "dirs": []}
+
+
+def holds_app(path):
+    """True when an installed app lives in path, or path lives in an installed app's folder, going by where Windows
+    says each app is: it catches a Games folder on another drive, and apps with no .dll files to go by"""
+    from . import apps, server
+    p = _real(path)
+    mine = [_real(x) for x in (*server.known_places(), os.path.expanduser("~"))]
+    if time.time() - _places["at"] > 60:                 # the list is slow to read, and the map asks about many files
+        _places.update(at=time.time(), dirs=[a["location"] for a in apps.installed()])
+    for loc in _places["dirs"]:
+        if not loc or not os.path.isabs(loc) or not os.path.isdir(loc):
+            continue
+        loc = _real(loc)
+        if any(_under(m, loc) for m in mine) or not os.path.splitdrive(loc)[1].strip("\\/"):
+            continue                         # some apps give a whole drive or your own folder as their place
+        if _under(p, loc) or _under(loc, p):
+            return True
+    return False
 
 
 def part_of_app(path):

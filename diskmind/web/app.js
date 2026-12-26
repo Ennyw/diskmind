@@ -36,7 +36,8 @@ const leaf = (f) => (f === "_Duplicates" ? "Duplicates" : f.split("/").pop());
 const pretty = (f) => (f === "_Duplicates" ? "Duplicates" : f.replace(/\//g, " / "));
 const mb = (b) => (!b ? "Empty" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
 const safePart = (s) => s.replace(/[<>:"\\|?*\x00-\x1f]/g, "").trim().replace(/[. ]+$/, "");
-const thumbUrl = (root, i) => `/api/thumb?root=${encodeURIComponent(root)}&i=${i}&t=${encodeURIComponent(TOKEN)}`;
+const uri = (x) => { try { return encodeURIComponent(x); } catch { return ""; } };     // a broken file name has no address
+const thumbUrl = (root, m) => `/api/thumb?root=${uri(root)}&src=${uri(m.src)}&v=${m.mtime}&t=${encodeURIComponent(TOKEN)}`;
 const IMG = /^(PNG|JPE?G|JPG_SMALL|WEBP|GIF|BMP|HEIC|TIFF?|PSD)$/;
 function ago(t) {
   const s = Date.now() / 1000 - t;
@@ -213,7 +214,7 @@ function featureTile() {
   const ext = extOf(m.src).slice(1).toUpperCase() || "FILE";
   const art = h("div", { class: "art" });
   if (IMG.test(ext)) {
-    const img = h("img", { src: thumbUrl(S.root, m.id), alt: "", draggable: "false" });
+    const img = h("img", { src: thumbUrl(S.root, m), alt: "", draggable: "false" });
     img.onerror = () => img.replaceWith(h("span", { class: "ext" }, ext));
     art.append(img);
   } else art.append(h("span", { class: "ext" }, ext));
@@ -372,7 +373,7 @@ function renderHome(force = false) {
     const strip = h("span", { class: "strip", "aria-hidden": "true" }, (f.pile || []).slice(0, 5).map((p) => {
       const box = h("div", { class: "th" });
       if (p.img) {
-        const img = h("img", { src: thumbUrl(f.path, p.id), alt: "", loading: "lazy", draggable: "false" });
+        const img = h("img", { src: thumbUrl(f.path, p), alt: "", loading: "lazy", draggable: "false" });
         img.onerror = () => img.replaceWith(h("span", { class: "ext" }, p.ext));
         box.append(img);
       } else box.append(h("span", { class: "ext" }, p.ext));
@@ -542,7 +543,7 @@ function thumb(m) {
   const ext = extOf(m.src).slice(1).toUpperCase() || "FILE";
   const box = h("div", { class: "th" });
   if (IMG.test(ext)) {
-    const img = h("img", { src: thumbUrl(S.root, m.id), alt: "", loading: "lazy", draggable: "false" });
+    const img = h("img", { src: thumbUrl(S.root, m), alt: "", loading: "lazy", draggable: "false" });
     img.onerror = () => img.replaceWith(h("span", { class: "ext" }, ext));
     box.append(img);
   } else box.append(h("span", { class: "ext" }, ext));
@@ -612,8 +613,9 @@ async function tidy() {
   btn.textContent = "Tidying";
   await sweep();
   try {
-    const r = await api("/api/apply", { root: f.path, moves: S.moves.map((m) => ({ id: m.id, dest: m.dest, skip: m.skip || m.unsure })) });
-    toast(`Tidied ${plural(r.run.files, "file")}.` + (r.learned ? ` DiskMind learned from ${plural(r.learned, "correction")}.` : ""),
+    const r = await api("/api/apply", { root: f.path, moves: S.moves.map((m) => ({ src: m.src, size: m.size, mtime: m.mtime, dest: m.dest, skip: m.skip || m.unsure })) });
+    toast(`Tidied ${plural(r.run.files, "file")}.` + (r.learned ? ` DiskMind learned from ${plural(r.learned, "correction")}.` : "") +
+      (r.left ? ` ${plural(r.left, "file")} changed since you looked, so ${r.left === 1 ? "it was" : "they were"} left alone.` : ""),
       { action: { label: "Undo", run: () => undo([r.run.id]) }, ms: 12000 });
     S.moves = S.moves.filter((m) => m.unsure && !m.skip);   // what's left until the rescan lands
     S.dirty = false; S.open.clear();
@@ -634,11 +636,12 @@ async function setKeep(on) {
 }
 
 async function undo(ids) {
-  let back = 0, skipped = 0;
+  let back = 0, skipped = 0, stuck = 0;
   for (const id of ids) {
-    try { const r = await api("/api/undo", { id }); back += r.restored; skipped += r.skipped.length; } catch (e) { fail(e); }
+    try { const r = await api("/api/undo", { id }); back += r.restored; skipped += r.skipped.length; stuck += r.stuck.length; } catch (e) { fail(e); }
   }
   if (back || skipped) toast(`Put back ${plural(back, "file")}.` + (skipped ? ` ${plural(skipped, "file")} stayed, because something else is there now.` : ""));
+  if (stuck) toast(`${plural(stuck, "file")} couldn't go back because another program is using ${stuck === 1 ? "it" : "them"}. Close it, then undo again from History.`, { error: true });
   if (!S.dirty) S.scanned = null;
   refresh();
   if ($("history").open) loadHistory();
@@ -838,7 +841,7 @@ async function runFind(q) {
     const isImg = r.kind === "Images";
     const box = h("div", { class: "th" });
     if (isImg) {
-      const img = h("img", { src: `/api/thumb?file=${encodeURIComponent(r.path)}&t=${encodeURIComponent(TOKEN)}`, alt: "", loading: "lazy" });
+      const img = h("img", { src: `/api/thumb?file=${uri(r.path)}&t=${encodeURIComponent(TOKEN)}`, alt: "", loading: "lazy" });
       img.onerror = () => img.replaceWith(h("span", { class: "ext" }, extOf(r.name).slice(1).toUpperCase() || "FILE"));
       box.append(img);
     } else box.append(h("span", { class: "ext" }, extOf(r.name).slice(1).toUpperCase() || "FILE"));

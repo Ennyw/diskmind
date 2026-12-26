@@ -3,7 +3,6 @@
 The window is the browser engine already on the computer (Edge ships with Windows) opened in app mode:
 no tabs, no address bar, its own profile, nothing installed. Closing the window stops DiskMind.
 """
-import json
 import os
 import shutil
 import subprocess
@@ -19,6 +18,13 @@ RUNNING = os.path.join(core.HOME, "running.json")
 PROFILE = os.path.join(core.HOME, "window")
 HERE = os.path.dirname(os.path.abspath(__file__))
 ICON = os.path.join(HERE, "web", "icon.ico")
+
+
+# A browser talks to its maker by itself: updates, safe-browsing lists, sync. In DiskMind's window it can't: no name
+# resolves and no proxy is used, so the only address it can reach is DiskMind's own.
+OFFLINE = ["--no-first-run", "--no-default-browser-check", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+           "--no-proxy-server", "--disable-background-networking", "--disable-component-update", "--disable-sync",
+           "--disable-domain-reliability", "--disable-breakpad", "--no-pings", "--disable-features=Translate"]
 
 
 def find_engine():
@@ -49,8 +55,7 @@ def open_window(url):
         webbrowser.open(url)
         return None
     os.makedirs(PROFILE, exist_ok=True)
-    return subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={PROFILE}", "--window-size=1400,920",
-                             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"],
+    return subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={PROFILE}", "--window-size=1400,920", *OFFLINE],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -70,12 +75,13 @@ def watch_window(proc, on_close):
 
 def already_running():
     """the address of a DiskMind that's already running for this user, if any"""
-    info = core.read_json(RUNNING) if os.path.exists(RUNNING) else None
-    if not info:
-        return None
-    url = f"http://127.0.0.1:{info['port']}/"
     try:
-        with urllib.request.urlopen(url, timeout=1.5) as r:      # local only: our own server
+        url = f"http://127.0.0.1:{int(core.read_json(RUNNING)['port'])}/"
+    except (OSError, ValueError, KeyError, TypeError):       # never started, or a power cut left the note half written
+        return None
+    try:
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # our own server: never by way of a proxy
+        with direct.open(url, timeout=1.5) as r:
             if b"diskmind-token" in r.read(4000):
                 return url
     except OSError:
@@ -84,16 +90,14 @@ def already_running():
 
 
 def mark_running(port):
-    os.makedirs(core.HOME, exist_ok=True)
-    with open(RUNNING, "w", encoding="utf-8") as fh:
-        json.dump({"port": port, "pid": os.getpid()}, fh)
+    core.write_json(RUNNING, {"port": port, "pid": os.getpid()})
 
 
 def mark_stopped():
     try:
         if (core.read_json(RUNNING) or {}).get("pid") == os.getpid():
             os.remove(RUNNING)
-    except OSError:
+    except (OSError, ValueError, AttributeError):
         pass
 
 
