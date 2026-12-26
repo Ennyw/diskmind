@@ -165,19 +165,28 @@ else:
 
 
 # ---------------------------------------------------------------- the two backends
+def load_tokenizer(path, limit):
+    """something with encode(text) that never gives more than limit tokens, from tokenizers 0.x or 1.x"""
+    import tokenizers
+    tok = tokenizers.Tokenizer.from_file(path)
+    if hasattr(tok, "compile"):                 # 1.0 split the settings from the thing that reads text
+        tok.truncation, tok.padding = tokenizers.Truncation(max_length=limit), None
+        return tok.compile()
+    tok.enable_truncation(limit)
+    tok.no_padding()
+    return tok
+
+
 class OnnxModels:
     def __init__(self):
         import onnxruntime as ort
-        from tokenizers import Tokenizer
         d = models_dir()
         opts = ort.SessionOptions()
         opts.log_severity_level = 3
         cpu = ["CPUExecutionProvider"]
         self.vis = ort.InferenceSession(os.path.join(d, "clip_visual.onnx"), opts, providers=cpu)
         self.txt = ort.InferenceSession(os.path.join(d, "minilm.onnx"), opts, providers=cpu)
-        self.tok = Tokenizer.from_file(os.path.join(d, "minilm_tokenizer.json"))
-        self.tok.enable_truncation(256)
-        self.tok.no_padding()
+        self.tok = load_tokenizer(os.path.join(d, "minilm_tokenizer.json"), 256)
         lab = np.load(os.path.join(d, "labels.npz"))
         if str(lab["prompts"]) != prompts_hash():
             raise ImportError("the converted models were made for different categories: convert them again")
@@ -187,9 +196,7 @@ class OnnxModels:
         self.ctxt = self.ctok = None            # CLIP's text encoder, for Find; optional, so older model folders still work
         if all(os.path.isfile(os.path.join(d, f)) for f in ("clip_text.onnx", "clip_tokenizer.json")):
             self.ctxt = ort.InferenceSession(os.path.join(d, "clip_text.onnx"), opts, providers=cpu)
-            self.ctok = Tokenizer.from_file(os.path.join(d, "clip_tokenizer.json"))
-            self.ctok.enable_truncation(77)
-            self.ctok.no_padding()
+            self.ctok = load_tokenizer(os.path.join(d, "clip_tokenizer.json"), 77)
 
     def clip_text(self, texts):
         """CLIP embeddings for short phrases: the same space as images, so words can find pictures"""

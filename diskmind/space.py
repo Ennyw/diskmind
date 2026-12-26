@@ -22,7 +22,7 @@ MAX_KIDS = 80
 TOP_FILES = 150
 CACHE = os.path.join(core.HOME, "space.json")
 FRESH = 24 * 3600                 # look again after a day
-USER_KINDS = {"Images", "Documents", "Videos", "Audio", "Spreadsheets", "Presentations", "Archives", "Installers",
+USER_KINDS = {"Images", "Documents", "Books", "Videos", "Audio", "Spreadsheets", "Presentations", "Archives", "Installers",
               "Design/Photoshop", "Design/Illustrator", "Design/Premiere", "Design/After Effects", "Design/Figma & XD", "3D"}
 APP_MARKS = {"steamapps", "steamlibrary", "binaries", "thirdparty", "common7", "epic games", "riot games", "origin games",
              "xboxgames", "windowsapps", "node_modules", "site-packages", "dist-packages", ".git"}

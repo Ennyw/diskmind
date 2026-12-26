@@ -4,3 +4,11 @@ updates:
     directory: /
     schedule:
       interval: monthly
+  # what the Windows app ships with: these read files people downloaded, so they need to stay current
+  - package-ecosystem: pip
+    directory: /packaging
+    schedule:
+      interval: weekly
+    groups:
+      windows-app:
+        patterns: ["*"]

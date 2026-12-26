@@ -25,26 +25,37 @@ from .home import HOME  # noqa: E402  (~/.diskmind, moved from ~/.mise if needed
 HISTORY = os.path.join(HOME, "history")
 
 TYPES = {
-    "Images": ".png .jpg .jpeg .jpg_small .webp .gif .heic .bmp .tif .tiff .svg",
+    "Images": ".png .jpg .jpeg .jpg_small .jfif .webp .gif .heic .heif .avif .jxl .bmp .tif .tiff .svg .ico "
+              ".cr2 .cr3 .nef .arw .dng .orf .rw2 .raf",
     "Design/Photoshop": ".psd .psb",
     "Design/After Effects": ".aep .aet",
     "Design/Premiere": ".prproj",
     "Design/Illustrator": ".ai .eps",
     "Design/Figma & XD": ".fig .xd",
-    "3D": ".blend .fbx .obj .stl .glb",
-    "Videos": ".mp4 .mov .mkv .avi .webm .m4v",
-    "Audio": ".mp3 .wav .m4a .flac .ogg",
-    "Documents": ".pdf .doc .docx .txt .rtf .odt .md .pages",
-    "Spreadsheets": ".xlsx .xls .csv .ods",
-    "Presentations": ".pptx .ppt .key",
-    "Archives": ".zip .rar .7z .tar .gz",
-    "Installers": ".exe .msi",
-    "Code": ".py .js .ts .html .css .json .ipynb .java .cpp .c .cs",
+    "Design/CAD": ".dwg .dxf",
+    "3D": ".blend .fbx .obj .stl .glb .gltf .3mf .dae .ply .step .stp .3ds .max .c4d .skp .usdz",
+    "Videos": ".mp4 .mov .mkv .avi .webm .m4v .wmv .flv .mpg .mpeg .3gp .m2ts .srt .vtt .ass",   # subtitles stay with their film
+    "Audio": ".mp3 .wav .m4a .flac .ogg .aac .wma .opus .aiff .aif .mid .midi",
+    "Books": ".epub .mobi .azw .azw3 .fb2 .cbz .cbr .djvu",
+    "Documents": ".pdf .doc .docx .docm .txt .rtf .odt .md .pages .tex",
+    "Spreadsheets": ".xlsx .xlsm .xlsb .xls .csv .tsv .ods .numbers",
+    "Presentations": ".pptx .pptm .ppsx .pps .ppt .odp .key",
+    "Emails": ".eml .msg",
+    "Calendar & contacts": ".ics .vcf",
+    "Fonts": ".ttf .otf .woff .woff2",
+    "Archives": ".zip .rar .7z .tar .gz .tgz .bz2 .xz .zst",
+    "Disk images": ".iso .img",
+    "Torrents": ".torrent",
+    "Installers": ".exe .msi .msix .appx .apk .dmg .pkg .deb .rpm .appimage",
+    "Code": ".py .js .jsx .ts .tsx .html .css .json .ipynb .java .cpp .c .h .cs .go .rs .php .rb .sql .xml .yml .yaml .sh .ps1",
     "Shortcuts": ".lnk .url",
 }
+RAW = set(".cr2 .cr3 .nef .arw .dng .orf .rw2 .raf".split())       # straight from a camera, so always a photo
 EXT = {e: cat for cat, es in TYPES.items() for e in es.split()}
 SKIP = {"desktop.ini", "thumbs.db", ".ds_store"}
-STAYS = (".lnk", ".url", ".appref-ms")        # shortcuts live on the Desktop on purpose
+STAYS = (".lnk", ".url", ".appref-ms",        # shortcuts live on the Desktop on purpose
+         ".pst", ".ost", ".kdbx", ".vdi", ".vmdk", ".vhd", ".vhdx", ".qcow2")    # Outlook, KeePass and virtual machines
+                                              # open these by their full path, so moving one breaks it
 PARTIAL = (".crdownload", ".part", ".partial", ".download", ".opdownload", ".tmp", ".!ut",
            ".aria2", ".ytdl", ".fdmdownload", ".xltd", ".bc!")   # downloads still arriving
 SOURCES = {".psd", ".psb", ".aep", ".aet", ".prproj", ".ai", ".blend", ".fig", ".xd"}
@@ -148,7 +159,9 @@ def image_kind(path, ext):
     try:
         if re.match(r"^(screen[\s_-]?shot|capture|snip)", os.path.basename(path), re.I):
             return "Screenshots"
-        if ext == ".heic" or (ext in (".jpg", ".jpeg") and jpeg_has_camera_exif(path)):
+        if ext == ".ico":
+            return "Logos & icons"
+        if ext in (".heic", ".heif") or ext in RAW or (ext in (".jpg", ".jpeg") and jpeg_has_camera_exif(path)):
             return "Photos"
         if ext == ".gif":
             return "GIFs"
@@ -419,7 +432,7 @@ def make_plan(root, progress=None, use_ai=True, place_kind=None):
                 k = "Other images" if cloud_only(st) else image_kind(e.path, ext)
                 folder = f"Images/{k}"
                 why = {"Screenshots": "Named like a screenshot", "Photos": "Camera photo (has camera data)",
-                       "GIFs": "Animated GIF", "Other images": "Image"}[k]
+                       "GIFs": "Animated GIF", "Logos & icons": "An icon file", "Other images": "Image"}[k]
         dest = unique_dest(root, folder, name, taken)
         if dest is None:                     # the folder is so deep that no new path would fit: leave it be
             continue
@@ -427,18 +440,20 @@ def make_plan(root, progress=None, use_ai=True, place_kind=None):
         moves.append({"id": len(moves), "src": e.name, "dest": dest, "why": why, "kind": kind,
                       "size": st.st_size, "mtime": st.st_mtime, "unsure": False, "cloud": cloud_only(st),
                       "arrived": max(st.st_mtime, getattr(st, "st_birthtime", st.st_ctime))})   # when it landed here
+    no_ai = None
     if use_ai:
         try:
             add_ai(root, moves, say)
         except ImportError as err:
             say(f"AI models unavailable ({err}); sorted by file type only", 0, 0)
+            no_ai = str(err)
     group_projects(moves, root)
     if place_kind:
         moves = fit_place(root, moves, place_kind)
     for m in moves:
         m["proposed"] = m["dest"]
     say("Done", len(files), len(files))
-    return {"root": root, "created": time.time(), "moves": moves}
+    return {"root": root, "created": time.time(), "moves": moves, "no_ai": no_ai}
 
 
 def add_ai(root, moves, say):

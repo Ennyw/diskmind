@@ -38,7 +38,7 @@ const mb = (b) => (!b ? "Empty" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >=
 const safePart = (s) => s.replace(/[<>:"\\|?*\x00-\x1f]/g, "").trim().replace(/[. ]+$/, "");
 const uri = (x) => { try { return encodeURIComponent(x); } catch { return ""; } };     // a broken file name has no address
 const thumbUrl = (root, m) => `/api/thumb?root=${uri(root)}&src=${uri(m.src)}&v=${m.mtime}&t=${encodeURIComponent(TOKEN)}`;
-const IMG = /^(PNG|JPE?G|JPG_SMALL|WEBP|GIF|BMP|HEIC|TIFF?|PSD)$/;
+const IMG = /^(PNG|JPE?G|JPG_SMALL|JFIF|WEBP|GIF|BMP|HEIC|HEIF|AVIF|TIFF?|PSD)$/;
 function ago(t) {
   const s = Date.now() / 1000 - t;
   if (s < 60) return "just now";
@@ -335,7 +335,7 @@ function renderHome(force = false) {
   const d = S.desk;
   if (!d) return;
   const fs = d.folders;
-  const key = JSON.stringify(["home", d.keep_tidy, S.busy, (d.found || []).map((x) => x.path), fs.map((f) => [f.path, f.status, f.loose, f.sure, f.unsure, f.done, f.total, f.left, f.error, f.created])]);
+  const key = JSON.stringify(["home", d.no_ai, d.keep_tidy, S.busy, (d.found || []).map((x) => x.path), fs.map((f) => [f.path, f.status, f.loose, f.sure, f.unsure, f.done, f.total, f.left, f.error, f.created])]);
   if (!force && S.drawn === key) return;
   S.drawn = key;
   const looking = fs.filter(busyF), ready = fs.filter((f) => f.loose);
@@ -390,7 +390,8 @@ function renderHome(force = false) {
   $("main").replaceChildren(h("div", { class: "home" },
     h("div", { class: "desk" },
       h("div", { class: "left" }, headline("Every file", "in its place"),
-        h("p", { class: "lede" }, "DiskMind looks after your Desktop, Downloads, Documents, Pictures, Videos and Music by itself. It works out where every loose file belongs with AI that runs on this computer.")),
+        h("p", { class: "lede" }, "DiskMind looks after your Desktop, Downloads, Documents, Pictures, Videos and Music by itself. It works out where every loose file belongs with AI that runs on this computer."),
+        d.no_ai ? h("p", { class: "sub call", title: d.no_ai }, "The AI isn't running, so files are being sorted by type only.") : null),
       h("div", { class: "right" }, ...left,
         h("div", { class: "duo" }, askTile(ready, ask, sure), keepTile()))),
     h("section", { class: "drawers-sec" },
@@ -702,8 +703,8 @@ const STANDARD = ["Images/Screenshots", "Images/Photos", "Images/Artwork", "Imag
   "Images/Thumbnails & banners", "Images/Documents & receipts", "Images/Products", "Images/GIFs", "Images/Other images",
   "Documents/Invoices & receipts", "Documents/School & college", "Documents/CV & jobs", "Documents/Money & bank",
   "Documents/Tickets & bookings", "Documents/Letters & forms", "Documents/Guides & manuals", "Documents/Notes",
-  "Documents/Work & projects", "Documents/Writing & scripts", "Documents", "Videos", "Audio", "Archives", "Installers",
-  "Spreadsheets", "Presentations", "Code", "Other"];
+  "Documents/Work & projects", "Documents/Writing & scripts", "Documents", "Videos", "Audio", "Books", "Archives", "Installers",
+  "Spreadsheets", "Presentations", "Emails", "Calendar & contacts", "Fonts", "3D", "Code", "Other"];
 
 // ---------------------------------------------------------------- the popover: rename, move, leave
 let popFor = null, popAll = [];
@@ -845,14 +846,13 @@ async function runFind(q) {
       img.onerror = () => img.replaceWith(h("span", { class: "ext" }, extOf(r.name).slice(1).toUpperCase() || "FILE"));
       box.append(img);
     } else box.append(h("span", { class: "ext" }, extOf(r.name).slice(1).toUpperCase() || "FILE"));
-    const canOpen = !["Installers", "Code", "Other"].includes(r.kind);
     return h("li", { class: "hit" }, box,
       h("div", { class: "hit-text" },
         h("b", { title: r.path }, r.name),
         r.why ? h("span", { class: "why2" }, r.why) : null,
         h("span", { class: "meta" }, `${r.where}  ·  ${when(r.mtime)}  ·  ${mb(r.size)}`)),
       h("div", { class: "hit-act" },
-        canOpen ? h("button", { type: "button", class: "btn ghost", onclick: () => api("/api/open-file", { root: r.path }).catch(fail) }, ic("open"), "Open") : null,
+        r.open ? h("button", { type: "button", class: "btn ghost", onclick: () => api("/api/open-file", { root: r.path }).catch(fail) }, ic("open"), "Open") : null,
         h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(r.path) }, ic("folder"), "Show in folder")));
   });
   $("main").replaceChildren(h("div", { class: "findv" },

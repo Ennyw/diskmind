@@ -79,6 +79,21 @@ class Planning(Base):
         self.assertEqual(self.dest(p, "song.mp3"), "Audio/song.mp3")
         self.assertEqual(self.dest(p, "setup.exe"), "Installers/setup.exe")
 
+    def test_common_types_have_a_drawer(self):
+        want = {"trip.avif": "Images/Other images", "IMG_1.CR2": "Images/Photos", "app.ico": "Images/Logos & icons",
+                "novel.epub": "Books", "rig.fbx": "3D", "film.srt": "Videos", "film.mkv": "Videos", "dentist.ics": "Calendar & contacts",
+                "linux.torrent": "Torrents", "Inter.ttf": "Fonts", "note.eml": "Emails", "budget.xlsm": "Spreadsheets",
+                "setup.msix": "Installers", "plan.dwg": "Design/CAD", "odd.zzz": "Other"}
+        for i, n in enumerate(want):
+            write(self.root, n, bytes([i]) * (i + 1))
+        p = self.plan()
+        self.assertEqual({n: self.dest(p, n).rsplit("/", 1)[0] for n in want}, want)
+
+    def test_files_an_app_opens_by_their_path_stay_put(self):
+        for n in ("Outlook.pst", "Passwords.kdbx", "machine.vdi"):
+            write(self.root, n)
+        self.assertEqual(self.plan()["moves"], [])
+
     def test_only_loose_files_and_skips_hidden_and_system(self):
         os.makedirs(os.path.join(self.root, "Already sorted"))
         write(os.path.join(self.root, "Already sorted"), "keep.pdf")

@@ -39,11 +39,14 @@ KIND_WORDS = {
     "Spreadsheets": "spreadsheet spreadsheets excel xlsx csv sheet",
     "Presentations": "presentation presentations slides powerpoint deck pptx",
     "Archives": "zip zips archive archives rar",
+    "Books": "ebook ebooks epub mobi comic comics",
+    "Fonts": "font fonts",
     "Installers": "installer installers setup exe msi",
 }
 GENERIC = set("photo photos picture pictures pic pics image images video videos clip clips movie movies song songs music "
               "audio track tracks document documents doc docs spreadsheet spreadsheets presentation presentations".split())
 KINDS = {w: k for k, ws in KIND_WORDS.items() for w in ws.split()}
+OPENS = {"Images", "Documents", "Books", "Spreadsheets", "Presentations", "Videos", "Audio", "Archives", "Design", "3D"}
 MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_name) if m} | {m.lower(): i for i, m in enumerate(calendar.month_abbr) if m}
 
 
@@ -210,7 +213,7 @@ def _label(files):
             f["label"] = got[2]
         pic = Index.pics.get(f["path"])
         fresh_pic = pic and pic[0] == f["size"] and abs(pic[1] - f["mtime"]) < 1
-        if ai and f["kind"] == "Images" and not f["name"].lower().endswith((".gif", ".svg")):
+        if ai and f["kind"] == "Images" and not f["name"].lower().endswith((".gif", ".svg", ".ico", ".jxl", *core.RAW)):
             if not fresh_pic:
                 todo_img.append(f)                   # every picture gets an embedding, so words can find it
         elif ai and f["kind"] == "Documents" and not f["label"]:
@@ -358,7 +361,7 @@ def search(q, limit=24):
         if f.get("label"):
             why.append(f["label"][:120])
         res.append({"path": f["path"], "name": f["name"], "where": f["where"].replace(os.sep, " › "), "size": f["size"],
-                    "mtime": f["mtime"], "kind": f["kind"], "why": ". ".join(why), "score": round(s, 3)})
+                    "mtime": f["mtime"], "kind": f["kind"], "open": f["kind"] in OPENS, "why": ". ".join(why), "score": round(s, 3)})
     return res
 
 

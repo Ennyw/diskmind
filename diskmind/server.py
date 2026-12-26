@@ -34,7 +34,7 @@ WATCH_EVERY = 10          # seconds between checks for new files
 REINDEX = 30 * 60         # Find looks through the drawers again this often: files get saved straight into them too
 SETTLE = 8                # a folder must be quiet this long before it's rescanned
 AUTO_MIN_AGE = 45         # autopilot never moves a file younger than this (it may still be in use)
-IMAGE_EXT = {".png", ".jpg", ".jpeg", ".jpg_small", ".webp", ".gif", ".bmp", ".heic", ".tif", ".tiff", ".psd"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".jpg_small", ".jfif", ".webp", ".gif", ".bmp", ".heic", ".heif", ".avif", ".tif", ".tiff", ".psd"}
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon"}
 
@@ -580,9 +580,10 @@ class Handler(BaseHTTPRequestHandler):
             with Desk.lock:
                 folders = [summary(folder(p)) for p in paths]
             mine = {norm(x) for x in paths}
+            no_ai = next((f["plan"]["no_ai"] for f in Desk.folders.values() if f["plan"] and f["plan"].get("no_ai")), None)
             places = [{"name": os.path.basename(p), "path": p} for p in known_places() if norm(p) not in mine]
             return self.send_json({"folders": folders, "places": places, "memory": memory_stats(), "keep_tidy": keep_tidy()[0],
-                                   "found": found_folders(paths),
+                                   "found": found_folders(paths), "no_ai": no_ai,
                                    "events": [e for e in Desk.events if e["when"] > since], "now": time.time(),
                                    "busy": any(f["status"] in ("scanning", "queued") for f in folders)})
         if u.path == "/api/plan":
@@ -732,7 +733,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True})
         if path == "/api/open-file":                # open a file Find showed, in its usual app
             f = found_file(root)
-            if not f or f["kind"] in ("Installers", "Code", "Other") or not os.path.isfile(f["path"]):
+            if not f or f["kind"] not in find.OPENS or not os.path.isfile(f["path"]):
                 return self.fail("DiskMind only opens documents, pictures, videos and music. Use Show in folder instead.")
             os.startfile(f["path"])
             return self.send_json({"ok": True})
