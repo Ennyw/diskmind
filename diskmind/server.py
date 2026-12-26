@@ -11,6 +11,7 @@ left for you. Every run is in History and can be undone.
 import io
 import json
 import os
+import re
 import secrets
 import string
 import subprocess
@@ -30,6 +31,7 @@ from .eta import Eta, words
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 TOKEN = secrets.token_urlsafe(24)
 CONFIG = os.path.join(core.HOME, "config.json")
+WINDOWS = os.name == "nt"        # Space and Apps are about Windows' own folders, Recycle Bin and uninstallers
 WATCH_EVERY = 10          # seconds between checks for new files
 REINDEX = 30 * 60         # Find looks through the drawers again this often: files get saved straight into them too
 SETTLE = 8                # a folder must be quiet this long before it's rescanned
@@ -105,8 +107,36 @@ def legacy_place(name):
     return None
 
 
+def unix_folder(name):
+    """macOS calls Videos "Movies"; Linux desktops keep the real places, often in another language, in a settings file"""
+    home = os.path.expanduser("~")
+    if sys.platform == "darwin":
+        p = os.path.join(home, "Movies" if name == "Videos" else name)
+        return p if os.path.isdir(p) else None
+    if os.name == "nt":
+        return None
+    try:
+        conf = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+        with open(os.path.join(conf, "user-dirs.dirs"), encoding="utf-8") as f:
+            m = re.search(rf'^\s*XDG_{name.upper().rstrip("S") if name == "Downloads" else name.upper()}_DIR="(.*)"', f.read(), re.M)
+    except (OSError, ValueError):
+        return None
+    p = os.path.normpath(m.group(1).replace("$HOME", home)) if m else ""
+    return p if os.path.isdir(p) and norm(p) != norm(home) else None        # a place you turned off points at home
+
+
 def place(name):
-    return windows_folder(name) or legacy_place(name)
+    return windows_folder(name) or unix_folder(name) or legacy_place(name)
+
+
+def show(path, select=False):
+    """open path in its usual app or, with select, show it in the file manager"""
+    if os.name == "nt":
+        subprocess.Popen(["explorer", "/select,", path]) if select else os.startfile(path)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", *(["-R"] if select else []), path])
+    else:
+        subprocess.Popen(["xdg-open", os.path.dirname(path) if select else path])
 
 
 def known_places():
@@ -595,6 +625,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"runs": [run_summary(r) for r in core.history()[:30]]})
         if u.path == "/api/browse":
             return self.send_json(browse(q.get("path", "")))
+        if not WINDOWS and u.path in ("/api/space", "/api/apps", "/api/deletable"):
+            return self.fail("Space and Apps are only on Windows.", 404)
         if u.path == "/api/space":
             st = space.status()
             path = q.get("path") or (st["drives"][0]["path"] if st["drives"] else "")
@@ -629,6 +661,8 @@ class Handler(BaseHTTPRequestHandler):
         raw = str(data.get("root") or "").strip().strip('"')
         root = os.path.abspath(raw) if raw else ""
 
+        if not WINDOWS and path in ("/api/space/scan", "/api/recycle", "/api/uninstall", "/api/store-apps"):
+            return self.fail("Space and Apps are only on Windows.", 404)
         if path == "/api/watch":
             if not os.path.isdir(root):
                 return self.fail("That folder doesn't exist. Check the path or pick one with Browse.")
@@ -735,21 +769,17 @@ class Handler(BaseHTTPRequestHandler):
             f = found_file(root)
             if not f or f["kind"] not in find.OPENS or not os.path.isfile(f["path"]):
                 return self.fail("DiskMind only opens documents, pictures, videos and music. Use Show in folder instead.")
-            os.startfile(f["path"])
+            show(f["path"])
             return self.send_json({"ok": True})
         if path == "/api/reveal":                   # show a file in Explorer, selected
             if not os.path.exists(root):
                 return self.fail("That isn't there any more.")
-            if os.name == "nt":
-                subprocess.Popen(["explorer", "/select,", root])
+            show(root, select=True)
             return self.send_json({"ok": True})
         if path == "/api/open":
             if not os.path.isdir(root):
                 return self.fail("That folder no longer exists.")
-            if os.name == "nt":
-                os.startfile(root)
-            else:
-                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", root])
+            show(root)
             return self.send_json({"ok": True})
         self.fail("unknown endpoint", 404)
 
@@ -764,6 +794,7 @@ class Handler(BaseHTTPRequestHandler):
             data = f.read()
         if name == "index.html":
             data = data.replace(b"__DISKMIND_TOKEN__", TOKEN.encode())
+            data = data.replace(b"__DISKMIND_SYSTEM__", b"windows" if WINDOWS else b"other")
         self.send_response(200)
         self.send_header("Content-Type", TYPES.get(os.path.splitext(full)[1], "application/octet-stream"))
         self.send_header("Content-Length", str(len(data)))
@@ -797,7 +828,8 @@ def serve(port=8765, open_browser=True, app=True):
     threading.Thread(target=worker, daemon=True, name="diskmind-worker").start()
     threading.Thread(target=watcher, daemon=True, name="diskmind-watcher").start()
     threading.Thread(target=finder, daemon=True, name="diskmind-find").start()
-    threading.Thread(target=spacer, daemon=True, name="diskmind-space").start()
+    if WINDOWS:
+        threading.Thread(target=spacer, daemon=True, name="diskmind-space").start()
     find_soon()
     url = f"http://127.0.0.1:{httpd.server_port}/"
     window.mark_running(httpd.server_port)

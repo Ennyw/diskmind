@@ -416,6 +416,23 @@ class LocalServer(unittest.TestCase):
             self.assertEqual((path, status), (path, 403))
             self.assertNotIn(token, str(reply))
 
+    @unittest.skipIf(os.name == "nt", "how Linux names its places")
+    def test_places_in_another_language_are_found(self):
+        dl = os.path.join(self.tmp, "Téléchargements")
+        os.makedirs(dl)
+        os.makedirs(os.path.join(self.tmp, ".config"))
+        with open(os.path.join(self.tmp, ".config", "user-dirs.dirs"), "w", encoding="utf-8") as f:
+            f.write('# made by xdg-user-dirs\nXDG_DOWNLOAD_DIR="$HOME/Téléchargements"\nXDG_MUSIC_DIR="$HOME/"\n')
+        with mock.patch.dict(os.environ, {"HOME": self.tmp, "XDG_CONFIG_HOME": ""}), mock.patch.object(self.server.sys, "platform", "linux"):
+            self.assertEqual(self.server.unix_folder("Downloads"), dl)
+            self.assertIsNone(self.server.unix_folder("Music"))
+
+    def test_space_and_apps_are_only_offered_on_windows(self):
+        with mock.patch.object(self.server, "WINDOWS", False):
+            self.assertEqual(self.ask("/api/apps")[0], 404)
+            self.assertEqual(self.ask("/api/recycle", {"root": self.root})[0], 404)
+            self.assertIn(b'data-system="other"', self.ask("/")[1])
+
     def test_no_token_no_answer(self):
         self.assertEqual(self.ask("/api/desk", token=False)[0], 403)
         self.assertEqual(self.ask("/api/undo", {"id": "x"}, token=False)[0], 403)

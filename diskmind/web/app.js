@@ -188,7 +188,7 @@ function headline(a, b) { return h("h1", { class: "headline" }, h("span", {}, a)
 function whereBtn(f) {
   return h("span", { class: "r-nav" },
     h("button", { type: "button", class: "back", onclick: () => { if (leaveOk()) select(null); } }, s("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, s("path", { d: "M10 3.5 5.5 8 10 12.5" })), "Everything"),
-    h("button", { type: "button", class: "where", title: "Show in Explorer", onclick: () => api("/api/open", { root: f.path }).catch(fail) },
+    h("button", { type: "button", class: "where", title: "Show in folder", onclick: () => api("/api/open", { root: f.path }).catch(fail) },
       h("span", {}, f.path), icon(ICON.open)));
 }
 
@@ -863,8 +863,8 @@ async function runFind(q) {
 }
 
 // ---------------------------------------------------------------- Space: what's taking up room
-S.spacePath = null; S.spaceSel = null;
-let spaceTimer;
+S.spacePath = null; S.spaceSel = null; S.spaceFocus = null;      // spaceFocus: the block the keyboard should land on next
+let spaceTimer, pickTimer;
 async function loadSpace(path = S.spacePath) {
   clearTimeout(spaceTimer);
   if (S.view !== "space") return;
@@ -872,6 +872,8 @@ async function loadSpace(path = S.spacePath) {
   try { d = await api("/api/space" + (path ? "?path=" + encodeURIComponent(path) : "")); } catch (e) { return fail(e); }
   if (S.view !== "space") return;
   if (d.node) S.spacePath = d.node.path;
+  const on = document.activeElement?.closest?.(".tm");       // a refresh during a scan mustn't lose the keyboard's place
+  if (on && !S.spaceFocus) S.spaceFocus = on.dataset.path;
   renderSpace(d);
   if (d.state === "scanning") spaceTimer = setTimeout(() => loadSpace(), 1500);
 }
@@ -898,24 +900,63 @@ function renderSpace(d) {
   }
   const crumbs = h("nav", { class: "crumbs", "aria-label": "Where you are" }, n.crumbs.map((c, i) =>
     i === n.crumbs.length - 1 ? h("span", { "aria-current": "page" }, c.name) : h("button", { type: "button", class: "link", onclick: () => { S.spaceSel = null; loadSpace(c.path); } }, c.name)));
-  const map = h("div", { class: "tile treemap", role: "list", "aria-label": `What's in ${n.name}, biggest first` });
+  const map = h("div", { class: "tile treemap", role: "group", "aria-label": `What's in ${n.name}, biggest first. Arrow keys move, Enter goes inside, Backspace goes up.` });
+  let blocks = [];
+  const go = (path, focus) => { S.spaceSel = null; S.spaceFocus = focus || null; loadSpace(path); };
+  map.addEventListener("keydown", (e) => {
+    const at = blocks.find((b) => b.el === document.activeElement);
+    if (!at || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "Backspace") {
+      e.preventDefault();
+      const up = n.crumbs[n.crumbs.length - 2];
+      return up && go(up.path, n.path);                    // and land on the folder you came out of
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (at.r.dir && at.r.open) return go(at.r.path, true);
+      clearTimeout(pickTimer);
+      return selectSpace(at.r, n).then(() => document.querySelector("#space-pick button:last-of-type:not(:disabled)")?.focus());
+    }
+    const to = e.key === "Home" ? blocks[0] : e.key === "End" ? blocks[blocks.length - 1] : neighbour(blocks, at, e.key);
+    if (!/^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(e.key)) return;
+    e.preventDefault();
+    if (to) focusBlock(to);
+  });
+  const focusBlock = (b) => {
+    for (const x of blocks) x.el.tabIndex = x === b ? 0 : -1;      // Tab stops once at the map, then moves on to the panel
+    b.el.focus();
+    clearTimeout(pickTimer);
+    pickTimer = setTimeout(() => selectSpace(b.r, n), 150);
+  };
   const items = n.kids.filter((k) => k.size > 0).map((k) => ({ ...k, v: k.size }));
   if (n.small > n.size * 0.004) items.push({ name: "Smaller items", size: n.small, v: n.small, rest: true });
   const draw = () => {
     const W = map.clientWidth, H = map.clientHeight;
     if (!W || !H) return;
+    const held = map.contains(document.activeElement) ? document.activeElement.dataset.path : null;
+    blocks = [];
     map.replaceChildren(...squarify(items.filter((x) => x.v > 0).sort((a, b) => b.v - a.v), 0, 0, W, H).map((r, i) => {
       const pct = n.size ? r.size / n.size : 0;
-      const el = h("button", {
-        type: "button", role: "listitem", class: "tm " + (r.rest ? "tm-rest" : r.dir ? "tm-d" + (i % 5) : "tm-f") + (S.spaceSel && S.spaceSel.path === r.path ? " sel" : ""),
-        title: `${r.name}\n${mb(r.size)} (${(pct * 100).toFixed(1)}%)`, "aria-label": `${r.name}, ${mb(r.size)}`,
-        onclick: () => { if (r.rest) return; if (r.dir && r.open && S.spaceSel && S.spaceSel.path === r.path) { S.spaceSel = null; loadSpace(r.path); } else selectSpace(r, n); },
-        ondblclick: () => { if (r.dir && r.open) { S.spaceSel = null; loadSpace(r.path); } },
+      const el = h(r.rest ? "div" : "button", {
+        type: r.rest ? null : "button", role: r.rest ? "img" : null, class: "tm " + (r.rest ? "tm-rest" : r.dir ? "tm-d" + (i % 5) : "tm-f") + (S.spaceSel && S.spaceSel.path === r.path ? " sel" : ""),
+        title: `${r.name}\n${mb(r.size)} (${(pct * 100).toFixed(1)}%)`, "aria-label": `${r.name}, ${r.rest ? "" : r.dir ? "folder, " : "file, "}${mb(r.size)}`,
+        dataset: r.rest ? null : { path: r.path }, tabindex: r.rest ? null : "-1",
+        onclick: () => { if (r.rest) return; if (r.dir && r.open && S.spaceSel && S.spaceSel.path === r.path) go(r.path); else selectSpace(r, n); },
+        ondblclick: () => { if (r.dir && r.open) go(r.path); },
       });
       Object.assign(el.style, { left: r.x + "px", top: r.y + "px", width: Math.max(0, r.w - 3) + "px", height: Math.max(0, r.h - 3) + "px" });
       if (r.w > 70 && r.h > 34) el.append(h("span", { class: "tm-name" }, r.name), h("span", { class: "tm-size" }, mb(r.size)));
+      if (!r.rest) blocks.push({ el, r });
       return el;
     }));
+    // keep, or put back, the keyboard's place: the same block after a redraw, the first one after going inside
+    const want = held || (S.spaceFocus && S.spaceFocus !== true ? S.spaceFocus : null) || (S.spaceSel && S.spaceSel.path);
+    const b = blocks.find((x) => x.r.path === want) || blocks[0];
+    if (!b) return;
+    b.el.tabIndex = 0;
+    if (held) b.el.focus();
+    else if (S.spaceFocus) focusBlock(b);
+    S.spaceFocus = null;
   };
   requestAnimationFrame(draw);
   new ResizeObserver(() => requestAnimationFrame(draw)).observe(map);
@@ -934,7 +975,7 @@ function renderSpace(d) {
 
 async function selectSpace(r, n) {
   S.spaceSel = { ...r, why: undefined };
-  document.querySelectorAll(".tm.sel").forEach((x) => x.classList.remove("sel"));
+  document.querySelectorAll(".tm").forEach((x) => x.classList.toggle("sel", x.dataset.path === r.path));
   renderPick(n);
   try {
     const d = await api("/api/deletable?path=" + encodeURIComponent(r.path));
@@ -946,9 +987,11 @@ function renderPick(n) {
   const side = $("space-pick");
   if (!side) return;
   const r = S.spaceSel;
+  const held = side.contains(document.activeElement) ? document.activeElement.textContent : null;     // this redraws when the
+  if (held) queueMicrotask(() => [...side.querySelectorAll("button")].find((b) => b.textContent === held)?.focus());  // answer about Delete lands
   if (!r) return side.replaceChildren(h("span", { class: "label" }, n.name),
     h("span", { class: "big thin" }, mb(n.size)),
-    h("p", { class: "note" }, `${plural(n.count || 0, "file")}. Click a block to see what it is, and click it again to go inside.`));
+    h("p", { class: "note" }, `${plural(n.count || 0, "file")}. Click a block to see what it is, and click it again to go inside. With the keyboard, Tab to the map and use the arrow keys, Enter and Backspace.`));
   side.replaceChildren(
     h("span", { class: "label" }, r.dir ? "Folder" : "File"),
     h("b", { class: "pick-name", title: r.path }, r.name),
@@ -970,8 +1013,27 @@ async function recycle(r) {
     await api("/api/recycle", { root: r.path });
     toast(`Moved ${r.name} to the Recycle Bin.`);
     S.spaceSel = null;
+    S.spaceFocus = true;
     loadSpace();
   } catch (e) { fail(e); }
+}
+
+// the block beside this one: the nearest edge that way first, then the one most level with where you are
+function neighbour(blocks, at, key) {
+  const across = key === "ArrowLeft" || key === "ArrowRight", ahead = key === "ArrowRight" || key === "ArrowDown";
+  if (!across && key !== "ArrowUp" && key !== "ArrowDown") return null;
+  const side = ({ r }) => (across ? { a: r.x, b: r.x + r.w, c: r.y, d: r.y + r.h } : { a: r.y, b: r.y + r.h, c: r.x, d: r.x + r.w });
+  const me = side(at), mid = (me.c + me.d) / 2;
+  let best = null, least = Infinity;
+  for (const x of blocks) {
+    if (x === at) continue;
+    const o = side(x), gap = ahead ? o.a - me.b : me.a - o.b;
+    if (gap < -1 || Math.min(o.d, me.d) - Math.max(o.c, me.c) <= 1) continue;
+    const off = mid < o.c ? o.c - mid : mid > o.d ? mid - o.d : 0;
+    const score = Math.round(gap) * 1000 + off;
+    if (score < least) { least = score; best = x; }
+  }
+  return best;
 }
 
 function squarify(items, x, y, w, h) {

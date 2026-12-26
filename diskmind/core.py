@@ -3,7 +3,7 @@
 Safety rules, enforced here and covered by tests/test_core.py:
 - never deletes and never overwrites anything
 - only moves files into subfolders of the folder being tidied
-- leaves hidden and system files alone, and won't tidy Windows, program or app-data folders
+- leaves links, hidden and system files alone, and won't tidy Windows, program or app-data folders
 - keeps every new path short enough for Windows (260 characters)
 - refuses to apply if a file changed since it was planned, or if a destination is invalid or taken
 - if anything fails part-way, every move already made is rolled back
@@ -280,7 +280,7 @@ CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000     # offline, recall-on-open, recall-o
 
 def cloud_only(st):
     """True for a file whose contents live only in the cloud: reading it would download it, so DiskMind doesn't"""
-    return bool(getattr(st, "st_file_attributes", 0) & CLOUD_ONLY)
+    return bool(getattr(st, "st_file_attributes", 0) & CLOUD_ONLY or getattr(st, "st_flags", 0) & 0x40000000)   # macOS: dataless
 
 
 HIDDEN_OR_SYSTEM = 0x2 | 0x4
@@ -288,7 +288,7 @@ HIDDEN_OR_SYSTEM = 0x2 | 0x4
 
 def hidden(st):
     """Windows' hidden or system flag: boot files, swap files, NTUSER.DAT and the like are never DiskMind's to move"""
-    return bool(getattr(st, "st_file_attributes", 0) & HIDDEN_OR_SYSTEM)
+    return bool(getattr(st, "st_file_attributes", 0) & HIDDEN_OR_SYSTEM or getattr(st, "st_flags", 0) & 0x8000)   # macOS: hidden
 
 
 def loose_entry(e):
@@ -321,10 +321,38 @@ def _under(path, top):
     return path == top or path.startswith(top.rstrip("\\/") + os.sep)
 
 
+SYSTEM_TOPS = ("/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/nix", "/opt", "/proc", "/sbin", "/snap", "/sys",
+               "/usr", "/var", "/private", "/System", "/Library", "/Applications", "/cores")
+BUNDLES = (".app", ".bundle", ".framework", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".imovielibrary", ".fcpbundle")
+
+
+def _protected_unix(p, real):
+    """protected() for macOS and Linux; p is a real path"""
+    if p == "/":
+        return "This is the top of your computer's drive. Pick a folder inside it, like Downloads."
+    temp = real(tempfile.gettempdir())
+    if _under(p, temp) and p != temp:                          # a scratch folder is fine
+        return None
+    home = real(os.path.expanduser("~"))
+    library = os.path.join(home, "Library")
+    synced = [os.path.join(library, d) for d in ("Mobile Documents", "CloudStorage")]     # iCloud Drive, Dropbox: your files
+    if any(_under(p, t) for t in SYSTEM_TOPS) or _under(p, library) and not any(_under(p, s) and p != s for s in synced):
+        return "Your computer and its apps keep their own files here. DiskMind won't move them."
+    if _under(p, home) and any(x.startswith(".") for x in os.path.relpath(p, home).split(os.sep) if x != "."):
+        return "An app keeps its settings here. DiskMind won't move them."
+    if any(x.lower().endswith(BUNDLES) for x in p.split(os.sep)):
+        return "This is the inside of an app or a library. Moving its files would break it."
+    return None
+
+
 def protected(root):
     """why DiskMind won't tidy root, or None. Moving files out of these would break Windows or a program."""
     real = lambda x: os.path.normcase(os.path.realpath(x))      # full long names: C:\\Users\\RUNNER~1 and friends
     p = real(root)
+    if os.name != "nt":
+        why = _protected_unix(p, real)
+        if why:
+            return why
     if os.name == "nt":
         drive = os.path.normcase((os.environ.get("SystemDrive") or "C:") + "\\")
         if p == drive:

@@ -747,6 +747,27 @@ class StaysOutOfTheWay(Base):
             with self.assertRaises(core.SortError):
                 core.validate(os.path.join(sysroot, "System32"), [])
 
+    @unittest.skipIf(os.name == "nt", "macOS and Linux folders")
+    def test_unix_system_and_settings_folders_are_refused(self):
+        home = os.path.join(self.tmp, "home")
+        with mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(core.tempfile, "gettempdir", lambda: "/nowhere"), \
+                mock.patch.object(core, "SYSTEM_TOPS", ("/usr", "/etc")):
+            for d in ("/", "/usr/lib", "/etc", os.path.join(home, ".config", "app"), os.path.join(home, "Library", "Mail"),
+                      os.path.join(home, "Pictures", "Photos Library.photoslibrary", "originals")):
+                self.assertIsNotNone(core.protected(d), d)
+            for d in ("Downloads", "Library/Mobile Documents/com~apple~CloudDocs"):
+                self.assertIsNone(core.protected(os.path.join(home, d)), d)
+
+    @unittest.skipIf(os.name == "nt", "Windows can't hold these names")
+    def test_names_windows_could_not_hold_can_be_tidied(self):
+        for i, n in enumerate(("Lunch 12:30?.txt", "trailing .", 'say "hi".pdf')):
+            write(self.root, n, bytes([i]))
+        before = snapshot(self.root)
+        r = core.apply(self.root, self.plan()["moves"])
+        self.assertEqual(len(r["done"]), 3)
+        core.undo(r["id"])
+        self.assertEqual(snapshot(self.root), before)
+
     def test_program_and_code_folders_are_refused(self):
         write(self.root, "game.exe")
         write(self.root, "engine.dll")

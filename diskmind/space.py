@@ -292,7 +292,7 @@ def deletable(path):
     if _under(home, p):
         return "Your own files are inside that folder."
     users = os.path.dirname(home)
-    if _under(p, users) and not _under(p, home):
+    if users != os.path.dirname(users) and _under(p, users) and not _under(p, home):
         return "That belongs to someone else on this PC."
     for t in system_tops():
         if _under(p, _real(t)):
