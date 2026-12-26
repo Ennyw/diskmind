@@ -7,7 +7,7 @@ a = Analysis(
     [ROOT + "/packaging/diskmind_app.py"],
     pathex=[ROOT],
     datas=[(ROOT + "/diskmind/web", "diskmind/web")] + collect_data_files("docx"),
-    hiddenimports=["diskmind.server", "diskmind.window", "diskmind.ai", "diskmind.selftest", "diskmind.space", "diskmind.find", "diskmind.apps", "onnxruntime", "tokenizers",
+    hiddenimports=["diskmind.server", "diskmind.window", "diskmind.ai", "diskmind.selftest", "diskmind.space", "diskmind.find", "diskmind.sky", "diskmind.apps", "onnxruntime", "tokenizers",
                    "pillow_heif", "pypdf", "docx", "diskmind.ocr", "winrt.windows.foundation", "winrt.windows.foundation.collections",
                    "winrt.windows.globalization", "winrt.windows.graphics.imaging", "winrt.windows.media.ocr",
                    "winrt.windows.storage.streams"],

@@ -544,5 +544,72 @@ class LocalServer(unittest.TestCase):
                 window.mark_stopped()
 
 
+@unittest.skipIf(find.np is None, "needs numpy")
+class SkyMap(unittest.TestCase):
+    """Sky lays files out by what they're about. Made-up embeddings: three subjects, no AI needed."""
+
+    def setUp(self):
+        from diskmind import sky
+        self.sky, np = sky, find.np
+        self.np, rng = np, np.random.default_rng(0)
+        middles = np.eye(3, 384)
+        self.kind = np.repeat([0, 1, 2], 30)
+        self.emb = (middles[self.kind] + rng.normal(0, .02, (90, 384))).astype(np.float16)
+        words = ("recipe", "invoice", "holiday")
+        self.files = [{"path": f"/x/{i}", "name": f"{words[k]} {i}.txt", "where": "Documents", "kind": "Documents", "size": 5, "mtime": 1000 + i}
+                      for i, k in enumerate(self.kind)]
+        self.keep = (find.Index.files, find.Index.emb, find.Index.built)
+        find.Index.files, find.Index.emb, find.Index.built = self.files, self.emb, 1.0
+        sky.Sky.built, sky.Sky.stars, sky.Sky.groups = None, [], []
+
+    def tearDown(self):
+        find.Index.files, find.Index.emb, find.Index.built = self.keep
+        self.sky.Sky.built, self.sky.Sky.stars, self.sky.Sky.groups = None, [], []
+
+    def together(self, y):
+        """share of files whose nearest neighbour is about the same thing"""
+        d = ((y[:, None] - y[None]) ** 2).sum(2)
+        self.np.fill_diagonal(d, self.np.inf)
+        return float((self.kind[d.argmin(1)] == self.kind).mean())
+
+    def test_files_about_the_same_thing_sit_together_and_get_its_name(self):
+        self.sky.build()
+        s = self.sky.state()
+        self.assertTrue(s["ready"])
+        self.assertEqual(len(s["stars"]), 90)
+        self.assertEqual({g["name"] for g in s["groups"]}, {"Recipe", "Invoice", "Holiday"})
+        self.assertEqual({g["n"] for g in s["groups"]}, {30})
+        self.assertTrue(all(abs(x[k]) <= 1.0001 for x in s["stars"] for k in "xy"))
+
+    def test_the_same_files_always_make_the_same_sky(self):
+        x = self.emb.astype(self.np.float32)
+        a = self.sky._place(x)
+        self.assertTrue(self.np.allclose(a, self.sky._place(x)))
+        self.assertEqual(self.together(a), 1.0)
+
+    def test_more_files_than_it_lays_out_exactly_still_land_with_their_own(self):
+        x = self.emb.astype(self.np.float32)
+        x /= self.np.linalg.norm(x, axis=1, keepdims=True)
+        with mock.patch.object(self.sky, "LANDMARKS", 45):
+            self.assertGreater(self.together(self.sky._place(x)), .95)
+
+    def test_without_the_ai_it_says_so_and_a_few_files_do_not_break_it(self):
+        find.Index.emb = None
+        self.sky.build()
+        self.assertFalse(self.sky.state()["ready"])
+        self.assertFalse(self.sky.state()["ai"])
+        for n in (1, 2, 3, 4, 7):
+            y = self.sky._place(self.emb[:n].astype(self.np.float32))
+            self.assertEqual(y.shape, (n, 2))
+            self.assertTrue(self.np.isfinite(y).all())
+
+    def test_only_the_newest_are_shown_when_there_are_too_many(self):
+        with mock.patch.object(self.sky, "MAX_STARS", 60):
+            self.sky.build()
+        s = self.sky.state()
+        self.assertEqual((len(s["stars"]), s["left_out"]), (60, 30))
+        self.assertGreater(min(x["mtime"] for x in s["stars"]), 1029)
+
+
 if __name__ == "__main__":
     unittest.main()
