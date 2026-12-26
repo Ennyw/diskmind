@@ -37,6 +37,7 @@ Your Downloads folder is a pile because sorting it is boring, and file-type rule
 | **On-device AI** | Two proven open models run on your processor through ONNX Runtime. No account, no API key, no cloud, no graphics card needed. The installer brings everything, so it works offline from the first minute. |
 | **Understands content** | Images are sorted into screenshots, photos, memes, characters and avatars, logos, artwork, thumbnails, product shots, backgrounds and photos of documents. Documents into invoices, CVs, tickets, bank letters, coursework, scripts and more. |
 | **Learns from you** | Move a file to a different drawer and DiskMind remembers. After a few examples, a classifier trained on your choices sorts the next ones your way. It trains on your PC in a fraction of a second. |
+| **Shows you the whole sky** | Every file as a star, with files about the same thing close together. Search and the matches light up where they are. |
 | **Names things properly** | `download (2).png` becomes `Website screenshot, 14 Dec 2026.png`. `document (3).pdf` becomes `Train ticket, 5 Dec 2026.pdf`. Good names, and camera names like `IMG_1234`, are left alone. |
 | **One button** | Every loose file on your PC, in one place. *Tidy everything* puts away the ones DiskMind is sure about; the rest wait for you, with its three best guesses as one-click answers. |
 | **Keep it tidy** | One switch. From then on, new files DiskMind is sure about put themselves away. Files that were already there wait for you. |
@@ -45,6 +46,12 @@ Your Downloads folder is a pile because sorting it is boring, and file-type rule
 | **Space** | A map of every drive: the biggest folders and files as blocks you can click into, plus the largest files anywhere. Delete what you don't need, straight to the Recycle Bin. |
 | **Apps** | Every installed app, biggest first, with its real size. Uninstall opens the app's own uninstaller, the same one Windows uses. |
 | **Can't lose a file** | Tidying never deletes or overwrites, records every tidy before the first move, and undoes anything, even after a crash. [Details below.](#built-so-it-cant-lose-a-file) |
+
+## Sky
+
+![Sky: 426 files as glowing stars in named groups such as Recipe, Ticket, Bank and Sunset](docs/sky.jpg)
+
+Folders tell you where a file is. Sky shows you what your files are about. DiskMind already reads each file to make search work, and Sky lays that out as a map: recipes in one place, bank letters in another, beach photos in a third, whatever folder they're in. Every file name in the picture is made up.
 
 ## How the AI works
 

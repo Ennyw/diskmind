@@ -796,6 +796,7 @@ function setView(v) {
   if (v === "tidy") { select(null, true); syncMain(); }
   else if (v === "space") loadSpace();
   else if (v === "apps") loadApps();
+  else if (v === "sky") loadSky();
 }
 document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => setView(t.dataset.view)));
 
@@ -815,7 +816,7 @@ let findTimer, findSeq = 0;
 $("find").addEventListener("input", () => {
   clearTimeout(findTimer);
   const q = $("find").value.trim();
-  if (!q) { if (S.view === "find") setView("tidy"); return; }
+  if (!q) { if (S.view === "sky") skyFind(""); if (S.view === "find") setView("tidy"); return; }
   findTimer = setTimeout(() => runFind(q), 180);
 });
 $("find").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("find").value = ""; if (S.view === "find") setView("tidy"); } });
@@ -826,6 +827,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 async function runFind(q) {
+  if (S.view === "sky") return skyFind(q);           // in the sky, finding a file lights it up where it is
   const seq = ++findSeq;
   if (S.view !== "find") {
     if (S.view === "tidy" && !leaveOk()) return;

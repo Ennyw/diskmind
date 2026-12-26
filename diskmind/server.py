@@ -24,7 +24,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import apps, core, find, space
+from . import apps, core, find, sky, space
 from .core import read_json
 from .eta import Eta, words
 
@@ -652,6 +652,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"why": space.deletable(os.path.abspath(p)) if p else "DiskMind couldn't find that."})
         if u.path == "/api/find":
             return self.send_json({"results": find.search(q.get("q", "")), **find.status()})
+        if u.path == "/api/sky":
+            return self.send_json(sky.state())
         self.fail("unknown endpoint", 404)
 
     def post(self):
