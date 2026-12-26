@@ -602,6 +602,7 @@ class UserFolders(unittest.TestCase):
         real = {"Desktop": self.real, "Downloads": self.dl}
         self.patches = [mock.patch.object(server, "CONFIG", self.cfg),
                         mock.patch.object(server, "legacy_place", legacy.get),
+                        mock.patch.object(server, "unix_folder", lambda name: None),
                         mock.patch.object(server, "windows_folder", real.get)]
         for pt in self.patches:
             pt.start()
@@ -751,7 +752,7 @@ class StaysOutOfTheWay(Base):
     def test_unix_system_and_settings_folders_are_refused(self):
         home = os.path.join(self.tmp, "home")
         with mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(core.tempfile, "gettempdir", lambda: "/nowhere"), \
-                mock.patch.object(core, "SYSTEM_TOPS", ("/usr", "/etc")):
+                mock.patch.object(core, "SYSTEM_TOPS", ("/usr", "/etc", "/private/etc")):
             for d in ("/", "/usr/lib", "/etc", os.path.join(home, ".config", "app"), os.path.join(home, "Library", "Mail"),
                       os.path.join(home, "Pictures", "Photos Library.photoslibrary", "originals")):
                 self.assertIsNotNone(core.protected(d), d)
