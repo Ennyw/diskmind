@@ -9,6 +9,7 @@ Safety rules, enforced here and covered by tests/test_core.py:
 - if anything fails part-way, every move already made is rolled back
 - every applied run is logged in ~/.diskmind/history and can be undone
 """
+import errno
 import hashlib
 import json
 import os
@@ -16,6 +17,7 @@ import re
 import struct
 import sys
 import tempfile
+import threading
 import time
 from collections import defaultdict
 
@@ -43,14 +45,15 @@ TYPES = {
 EXT = {e: cat for cat, es in TYPES.items() for e in es.split()}
 SKIP = {"desktop.ini", "thumbs.db", ".ds_store"}
 STAYS = (".lnk", ".url", ".appref-ms")        # shortcuts live on the Desktop on purpose
-PARTIAL = (".crdownload", ".part", ".partial", ".download", ".opdownload", ".tmp", ".!ut")   # downloads still arriving
+PARTIAL = (".crdownload", ".part", ".partial", ".download", ".opdownload", ".tmp", ".!ut",
+           ".aria2", ".ytdl", ".fdmdownload", ".xltd", ".bc!")   # downloads still arriving
 SOURCES = {".psd", ".psb", ".aep", ".aet", ".prproj", ".ai", ".blend", ".fig", ".xd"}
 DUPLICATES = "_Duplicates"
 SCREEN_SIZES = {(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 720), (1600, 900), (1440, 900),
                 (1680, 1050), (1920, 1200), (2560, 1080), (3440, 1440), (1170, 2532), (1080, 2400), (1080, 1920),
                 (1284, 2778), (1179, 2556), (750, 1334), (828, 1792)}
 GENERIC = re.compile(r"^(download|untitled( design)?|image|img|unnamed|file|document|new|copy|copi|photo|picture|pic|"
-                     r"new project)([ _-]?\(?\d*\)?)*$", re.I)
+                     r"new project)[ _\-()\d]*$", re.I)       # one flat set: a nested repeat took minutes on long numbers
 CAMERA = re.compile(r"^(img|dsc|dscn|dscf|pxl|mvimg|vid|gopr)[_-]?\d{3,}", re.I)    # a camera's own name: leave it be
 SIZE_TAG = re.compile(r"\s*\(\s*\d+\s*[x\u00d7]\s*\d+\s*(px)?\s*\)", re.I)          # Canva-style "(1200 × 1200px)"
 SCREENCAPTURE = re.compile(r"^screencapture-(?:www-)?([a-z0-9]+)", re.I)               # Firefox/Chrome full-page captures
@@ -78,6 +81,25 @@ RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"
 def read_json(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def write_json(path, data, indent=None):
+    """replace path in one step, and only once the new contents are safely on the disk: a crash, a power cut or a
+    full disk leaves the old file whole, never half a new one"""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=indent)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 class SortError(Exception):
@@ -140,7 +162,7 @@ def safe_part(name, fallback="Untitled", limit=120):
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(name)).strip().rstrip(". ")
     if not name or name in (".", "..") or name.split(".")[0].lower() in RESERVED:
         return fallback
-    return name[:limit]
+    return name[:limit].rstrip(". ")            # the cut itself can end on a space or dot
 
 
 def bad_dest(dest):
@@ -152,7 +174,9 @@ def bad_dest(dest):
         return "destination must be inside a subfolder"
     if dest.startswith("/") or re.match(r"^[a-zA-Z]:", dest):
         return "destination must be relative"
-    for p in parts:
+    for i, p in enumerate(parts):
+        if os.name != "nt" and i == len(parts) - 1:            # a file may already be called "Lunch 12:30?" on a Mac or Linux
+            p = re.sub(r'[<>:"\\|?*]', "", p)
         if p in ("", ".", ".."):
             return "destination can't contain empty, '.' or '..' parts"
         if p != safe_part(p, fallback="\0", limit=255):        # 255: the longest name Windows allows
@@ -207,6 +231,12 @@ def fits(root, dest):
 def unique_dest(root, folder, name, taken):
     """a free destination for name in folder, shortening the name if the full path would be too long for
     Windows; None if even a short name won't fit"""
+    top, _, rest = folder.partition("/")
+    if os.path.isfile(os.path.join(root, top)):          # a file is already called "Documents": use "Documents (2)"
+        n = 2
+        while os.path.isfile(os.path.join(root, f"{top} ({n})")):
+            n += 1
+        folder = f"{top} ({n})" + (f"/{rest}" if rest else "")
     b, x = os.path.splitext(name)
     room = MAX_PATH - len(os.path.join(os.path.abspath(root), *folder.split("/"))) - 1 - len(x) - 5   # 5: " (99)"
     if room < 8:
@@ -241,10 +271,29 @@ def hidden(st):
 
 
 def loose_entry(e):
-    try:
-        return e.is_file() and loose(e.name) and not hidden(e.stat())
+    try:       # a link is somebody's shortcut to a file kept elsewhere, and moving it can break it
+        return not e.is_symlink() and e.is_file() and loose(e.name) and not hidden(e.stat())
     except OSError:
         return False
+
+
+def loose_files(root):
+    """the files in root DiskMind may tidy, leaving out any that a browser or download manager is still filling in"""
+    with os.scandir(root) as it:
+        entries = list(it)
+    names = {e.name.lower() for e in entries}
+    arriving = any(n.endswith(PARTIAL) and not n.endswith(".tmp") for n in names)
+    out = []
+    for e in entries:
+        if not loose_entry(e) or any(e.name.lower() + x in names for x in PARTIAL):      # film.mkv + film.mkv.aria2
+            continue
+        try:
+            if arriving and e.stat().st_size == 0:       # Firefox keeps an empty file.pdf while xY3k.pdf.part arrives
+                continue
+        except OSError:
+            continue
+        out.append(e)
+    return out
 
 
 def _under(path, top):
@@ -315,8 +364,7 @@ def make_plan(root, progress=None, use_ai=True, place_kind=None):
     if why:
         raise SortError(why)
     say = progress or (lambda stage, done=0, total=0, **kw: None)
-    files = sorted((e for e in os.scandir(root) if loose_entry(e)),
-                   key=lambda e: e.name.lower())
+    files = sorted(loose_files(root), key=lambda e: e.name.lower())
     by_size = defaultdict(list)
     for e in files:
         if not cloud_only(e.stat()):
@@ -329,9 +377,12 @@ def make_plan(root, progress=None, use_ai=True, place_kind=None):
             seen = {}
             # the original is the oldest copy; on a tie, the one without " (1)" / "copy" in its name
             for e in sorted(group, key=lambda e: (round(e.stat().st_mtime), copyish(e.name), len(e.name), e.name.lower())):
-                h = sha256(e.path)
                 hashed += 1
                 say("Checking for duplicates", hashed, to_hash)
+                try:
+                    h = sha256(e.path)
+                except OSError:              # open in another program or just gone: it can't be compared, so it isn't a copy
+                    continue
                 if h in seen:
                     dup_of[e.name] = seen[h]
                 else:
@@ -348,6 +399,9 @@ def make_plan(root, progress=None, use_ai=True, place_kind=None):
             name = labelled(f"{cap.group(1).capitalize()} screenshot", st.st_mtime, ext)
         elif stem != os.path.splitext(name)[0] and (stem + ext).lower() not in present:
             name = stem + ext              # drop a " (1)" copy suffix, but never take the name of a file that's still here
+        if bad_dest(f"x/{name}"):          # a name Windows couldn't hold, from another system: tidy it up as well
+            b, x = os.path.splitext(name)
+            name = safe_part(safe_part(b) + x)
         if e.name in dup_of:
             folder, why, kind = DUPLICATES, f"Exact copy of {dup_of[e.name]}", "duplicate"
         else:
@@ -364,7 +418,7 @@ def make_plan(root, progress=None, use_ai=True, place_kind=None):
         taken.add(dest.lower())
         moves.append({"id": len(moves), "src": e.name, "dest": dest, "why": why, "kind": kind,
                       "size": st.st_size, "mtime": st.st_mtime, "unsure": False, "cloud": cloud_only(st),
-                      "arrived": max(st.st_mtime, getattr(st, "st_ctime", 0))})   # Windows ctime: when it landed here
+                      "arrived": max(st.st_mtime, getattr(st, "st_birthtime", st.st_ctime))})   # when it landed here
     if use_ai:
         try:
             add_ai(root, moves, say)
@@ -522,37 +576,77 @@ def _abs(root, rel):
     return os.path.join(root, *rel.split("/"))
 
 
-def validate(root, moves):
-    """raise SortError if any move is unsafe; returns the moves that will actually happen"""
+def _check(root, m, seen):
+    """raise SortError if move m is unsafe; seen holds the destinations already spoken for"""
+    src = m["src"]
+    if os.path.basename(src) != src or src in ("", ".", ".."):
+        raise SortError(f"'{src}' isn't a file in this folder")
+    p = os.path.join(root, src)
+    if not os.path.isfile(p):
+        raise SortError(f"'{src}' is no longer in the folder. Scan again.")
+    if os.path.getsize(p) != m["size"] or abs(os.path.getmtime(p) - m["mtime"]) > 2:
+        raise SortError(f"'{src}' changed since the scan. Scan again.")
+    why = bad_dest(m["dest"])
+    if why:
+        raise SortError(f"Can't move '{src}': {why}.")
+    full = os.path.abspath(_abs(root, m["dest"]))
+    if not fits(root, m["dest"]):
+        raise SortError(f"Can't move '{src}': the new path would be too long for Windows.")
+    if os.path.commonpath([root, full]) != root:
+        raise SortError(f"Can't move '{src}' outside the folder.")
+    if m["dest"].lower() in seen:
+        raise SortError(f"Two files would both become '{m['dest']}'. Rename one of them.")
+    if os.path.lexists(full):
+        raise SortError(f"'{m['dest']}' already exists. Rename the file or scan again.")
+    d = os.path.dirname(full)
+    while len(d) > len(root):
+        if os.path.isfile(d):
+            raise SortError(f"Can't move '{src}' into '{os.path.basename(d)}': a file has that name. Pick another drawer.")
+        d = os.path.dirname(d)
+    seen.add(m["dest"].lower())
+
+
+def validate(root, moves, failed=None):
+    """the moves that will actually happen. Raises SortError if any is unsafe or, given a list as failed, leaves
+    the unsafe ones out and says why there."""
     root = os.path.abspath(root)
     why = protected(root)
     if why:
         raise SortError(why)
-    active = [m for m in moves if not m.get("skip")]
-    seen = set()
-    for m in active:
-        src = m["src"]
-        if os.path.basename(src) != src or src in ("", ".", ".."):
-            raise SortError(f"'{src}' isn't a file in this folder")
-        p = os.path.join(root, src)
-        if not os.path.isfile(p):
-            raise SortError(f"'{src}' is no longer in the folder. Scan again.")
-        if os.path.getsize(p) != m["size"] or abs(os.path.getmtime(p) - m["mtime"]) > 2:
-            raise SortError(f"'{src}' changed since the scan. Scan again.")
-        why = bad_dest(m["dest"])
-        if why:
-            raise SortError(f"Can't move '{src}': {why}.")
-        full = os.path.abspath(_abs(root, m["dest"]))
-        if not fits(root, m["dest"]):
-            raise SortError(f"Can't move '{src}': the new path would be too long for Windows.")
-        if os.path.commonpath([root, full]) != root:
-            raise SortError(f"Can't move '{src}' outside the folder.")
-        if m["dest"].lower() in seen:
-            raise SortError(f"Two files would both become '{m['dest']}'. Rename one of them.")
-        seen.add(m["dest"].lower())
-        if os.path.exists(full):
-            raise SortError(f"'{m['dest']}' already exists. Rename the file or scan again.")
+    active, seen = [], set()
+    for m in moves:
+        if m.get("skip"):
+            continue
+        try:
+            _check(root, m, seen)
+            active.append(m)
+        except SortError as e:
+            if failed is None:
+                raise
+            failed.append({"src": m["src"], "error": str(e)})
     return active
+
+
+def move_file(src, dst):
+    """rename src to dst, never replacing anything. Windows refuses to rename onto a file by itself; elsewhere a
+    rename silently replaces it, so there the new name is claimed first with a link, which fails if it's taken."""
+    if os.path.lexists(dst):
+        raise FileExistsError(errno.EEXIST, "Something is already there", dst)
+    if os.name != "nt":
+        try:
+            os.link(src, dst, follow_symlinks=False)
+        except FileExistsError:
+            raise
+        except (OSError, NotImplementedError):
+            pass                                  # this kind of drive has no links: the check above has to do
+        else:
+            try:
+                os.unlink(src)
+            except OSError:
+                os.unlink(dst)                    # not allowed to take it from here: leave it as it was
+                raise
+            return
+    os.rename(src, dst)
 
 
 def apply(root, moves, auto=False, best_effort=False):
@@ -561,31 +655,20 @@ def apply(root, moves, auto=False, best_effort=False):
     Returns the history record."""
     root = os.path.abspath(root)
     failed = []
-    try:
-        active = validate(root, moves)
-    except SortError:
-        if not best_effort:
-            raise
-        active, ok = [], []
-        for m in (m for m in moves if not m.get("skip")):
-            try:
-                validate(root, ok + [m])
-                ok.append(m)
-            except SortError as e:
-                failed.append({"src": m["src"], "error": str(e)})
-        active = ok
+    active = validate(root, moves, failed if best_effort else None)
     if not active:
         raise SortError(failed[0]["error"] if failed else "Nothing to move.")
     done, made = [], []
     # write the undo record before touching anything, so even a crash or power cut mid-way can be undone
     # (undo skips any planned move that never happened)
     record = {"id": time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}", "root": root,
-              "when": time.time(), "done": [{"src": m["src"], "dest": m["dest"]} for m in active], "made": [],
-              "undone": False, "auto": auto, "finished": False}
-    os.makedirs(HISTORY, exist_ok=True)
+              "when": time.time(), "done": [{"src": m["src"], "dest": m["dest"]} for m in active],
+              "made": _new_folders(root, active), "undone": False, "auto": auto, "finished": False}
     path = os.path.join(HISTORY, record["id"] + ".json")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(record, f, indent=1)
+    try:
+        write_json(path, record, indent=1)
+    except OSError as e:
+        raise SortError(f"DiskMind couldn't save its undo record ({e.strerror or e}), so nothing was moved.") from e
     try:
         for m in active:
             dst = _abs(root, m["dest"])
@@ -593,16 +676,14 @@ def apply(root, moves, auto=False, best_effort=False):
             while not os.path.isdir(d):
                 new.append(d)
                 d = os.path.dirname(d)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
             try:
-                os.rename(os.path.join(root, m["src"]), dst)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                move_file(os.path.join(root, m["src"]), dst)
             except OSError as e:
                 if not best_effort:
                     made += reversed(new)
                     raise
-                for d in new:                        # folders made just for this file go again
-                    if os.path.isdir(d) and not os.listdir(d):
-                        os.rmdir(d)
+                _remove_empty(new)                   # folders made just for this file go again
                 failed.append({"src": m["src"], "error": e.strerror or str(e)})
                 continue
             made += reversed(new)
@@ -610,28 +691,81 @@ def apply(root, moves, auto=False, best_effort=False):
         if not done:
             raise SortError(failed[0]["error"] if failed else "Nothing moved.")
     except Exception as e:
-        _rollback(root, done, made)
+        _, skipped, stuck = _rollback(root, done, made)
+        away = {*skipped, *stuck}
+        if away:                                     # keep the record, so what couldn't go back now can be undone later
+            record.update(done=[m for m in done if m["src"] in away], made=made, finished=True)
+            _save_record(path, record)
+            raise SortError(f"Stopped after {len(done)} moves ({e}). {len(away)} of them couldn't be put back yet: "
+                            "close any program using those files, then use Undo in History.") from e
         os.remove(path)
         raise SortError(f"Stopped after {len(done)} moves ({e}). Everything was put back; nothing changed.") from e
     record.update(done=done, made=made, finished=True, failed=failed)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(record, f, indent=1)
+    _save_record(path, record)
     return record
 
 
+def _new_folders(root, moves):
+    """the folders these moves will need that aren't there yet, outermost first"""
+    out = []
+    for m in moves:
+        d, new = os.path.dirname(_abs(root, m["dest"])), []
+        while not os.path.isdir(d) and d not in out:
+            new.append(d)
+            d = os.path.dirname(d)
+        out += reversed(new)
+    return out
+
+
+def _save_record(path, record):
+    """update a run's history. If that fails (a full disk, say) the record written before the first move is still
+    whole, and it can undo the run too"""
+    try:
+        write_json(path, record, indent=1)
+    except OSError:
+        pass
+
+
+def _remove_empty(folders):
+    for d in folders:
+        try:
+            if os.path.isdir(d) and not os.listdir(d):
+                os.rmdir(d)
+        except OSError:              # open in another window: an empty folder left behind hurts nobody
+            pass
+
+
+def _same_file(a, b):
+    """two names for one file (hard links), so letting go of one loses nothing"""
+    try:
+        return os.name != "nt" and os.path.samestat(os.lstat(a), os.lstat(b)) and os.lstat(a).st_nlink > 1
+    except OSError:
+        return False
+
+
 def _rollback(root, done, made):
-    back, skipped = 0, []
+    """put files back. Returns (how many went back, those with nothing to move or something in the way, those that
+    couldn't be moved just now, e.g. open in another program)"""
+    back, skipped, stuck = 0, [], []
     for m in reversed(done):
         src, dst = _abs(root, m["dest"]), os.path.join(root, m["src"])
-        if os.path.exists(dst) or not os.path.exists(src):
+        if os.path.lexists(dst) and _same_file(src, dst):      # a crash between claiming the name and letting go of the old one
+            os.unlink(src)
+            back += 1
+            continue
+        if os.path.lexists(dst) or not os.path.lexists(src):
             skipped.append(m["src"])
             continue
-        os.rename(src, dst)
-        back += 1
-    for d in reversed(made):                     # only folders DiskMind created, and only if empty
-        if os.path.isdir(d) and not os.listdir(d):
-            os.rmdir(d)
-    return back, skipped
+        try:
+            move_file(src, dst)
+        except FileExistsError:
+            skipped.append(m["src"])
+        except OSError:
+            stuck.append(m["src"])
+        else:
+            back += 1
+    _remove_empty(reversed(made))                # only folders DiskMind created, and only if empty
+    return back, skipped, stuck
 
 
 def history(root=None):
@@ -656,11 +790,30 @@ def undo(run_id):
     r = read_json(path)
     if r.get("undone"):
         raise SortError("That run was already undone.")
-    back, skipped = _rollback(r["root"], r["done"], r["made"])
-    r["undone"], r["undone_when"], r["skipped"] = True, time.time(), skipped
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(r, f, indent=1)
-    return {"restored": back, "skipped": skipped, "root": r["root"]}
+    if not os.path.isdir(r["root"]):         # an unplugged drive: don't use up the undo on files it can't reach
+        raise SortError(f"DiskMind can't find {r['root']}. If it's on another drive, plug it in and try again.")
+    back, skipped, stuck = _rollback(r["root"], r["done"], r["made"])
+    r["skipped"] = r.get("skipped", []) + skipped
+    if stuck:                                # files open in another program: leave those undoable
+        left = set(stuck)
+        r["restored"] = r.get("restored", []) + [m["src"] for m in r["done"] if m["src"] not in left | set(skipped)]
+        r["done"] = [m for m in r["done"] if m["src"] in left]
+    else:
+        r["undone"] = True
+    r["undone_when"] = time.time()
+    write_json(path, r, indent=1)
+    return {"restored": back, "skipped": skipped, "stuck": stuck, "root": r["root"]}
+
+
+def put_back(root):
+    """{file name: when you last undid moving it}, so Keep it tidy doesn't move it straight off again"""
+    out = {}
+    for r in history(root):
+        if r.get("undone_when"):
+            names = r.get("restored", []) + ([m["src"] for m in r["done"]] if r.get("undone") else [])
+            for n in names:
+                out[n] = max(out.get(n, 0), r["undone_when"])
+    return out
 
 
 # ---------------------------------------------------------------- learning
@@ -674,6 +827,8 @@ def learn_from(moves):
     mem = ai.load_memory()
     for m in fixes:
         label = m["dest"].rsplit("/", 1)[0]
+        if m["kind"] == "image" and label in CAT_WORD:       # Pictures/Screenshots is Images/Screenshots elsewhere
+            label = "Images/" + label
         if label.startswith(("Design projects/", DUPLICATES)):
             continue
         mem["image" if m["kind"] == "image" else "doc"].append(

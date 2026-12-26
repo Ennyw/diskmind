@@ -158,6 +158,7 @@ class SafeNames(unittest.TestCase):
         self.assertEqual(core.safe_part('  my: "draft"?. '), "my draft")
         self.assertEqual(core.safe_part("aux"), "Untitled")
         self.assertEqual(core.safe_part("..."), "Untitled")
+        self.assertIsNone(core.bad_dest(core.safe_part("a" * 119 + " b") + "/x.txt"))      # cut on a space
 
 
 class ApplyAndUndo(Base):
@@ -249,14 +250,14 @@ class ApplyAndUndo(Base):
     def test_failure_part_way_rolls_everything_back(self):
         self.fill()
         before = snapshot(self.root)
-        real, calls = os.rename, []
+        real, calls = core.move_file, []
 
         def flaky(a, b):
             calls.append(a)
             if len(calls) == 4:
                 raise OSError("disk unplugged")
             return real(a, b)
-        with mock.patch.object(core.os, "rename", side_effect=flaky):
+        with mock.patch.object(core, "move_file", side_effect=flaky):
             with self.assertRaises(core.SortError) as cm:
                 core.apply(self.root, self.plan()["moves"])
         self.assertIn("put back", str(cm.exception))
@@ -292,6 +293,14 @@ class Learning(Base):
         self.assertEqual(n, 1)
         self.assertEqual([x["label"] for x in saved["image"]], ["Images/Photos"])
 
+    def test_a_drawer_in_pictures_is_the_same_drawer_elsewhere(self):
+        move = {"src": "a.png", "dest": "Screenshots/a.png", "proposed": "Photos/a.png", "kind": "image", "emb": [0.1], "size": 1}
+        fake = mock.MagicMock()
+        fake.load_memory.return_value = mem = {"image": [], "doc": []}
+        with mock.patch.dict("sys.modules", {"diskmind.ai": fake}), mock.patch("diskmind.ai", fake, create=True):
+            core.learn_from([move])
+        self.assertEqual([x["label"] for x in mem["image"]], ["Images/Screenshots"])
+
 
 class AutoScanRules(unittest.TestCase):
     def test_half_downloaded_and_hidden_files_are_not_loose(self):
@@ -326,14 +335,14 @@ class TryingToBreakIt(Base):
 
     def test_a_crash_mid_run_can_still_be_undone(self):
         before = self.files()
-        real, calls = os.rename, [0]
+        real, calls = core.move_file, [0]
 
         def crash_on_third(a, b):
             calls[0] += 1
             if calls[0] == 3:
                 raise KeyboardInterrupt("power cut")      # not an ordinary error: no rollback runs
             real(a, b)
-        with mock.patch.object(core.os, "rename", crash_on_third):
+        with mock.patch.object(core, "move_file", crash_on_third):
             with self.assertRaises(KeyboardInterrupt):
                 core.apply(self.root, self.plan()["moves"])
         runs = core.history()
@@ -341,16 +350,17 @@ class TryingToBreakIt(Base):
         self.assertFalse(runs[0]["finished"])
         core.undo(runs[0]["id"])
         self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(sorted(os.listdir(self.root)), sorted(before))   # and no empty drawers left behind
 
     def test_a_file_in_use_stops_a_manual_tidy_and_changes_nothing(self):
         before = self.files()
-        real = os.rename
+        real = core.move_file
 
         def locked(a, b):
             if os.path.basename(a) == "c.zip":
                 raise PermissionError(32, "The file is being used by another process")
             real(a, b)
-        with mock.patch.object(core.os, "rename", locked):
+        with mock.patch.object(core, "move_file", locked):
             with self.assertRaises(core.SortError):
                 core.apply(self.root, self.plan()["moves"])
         self.assertEqual(snapshot(self.root), before)
@@ -359,13 +369,13 @@ class TryingToBreakIt(Base):
 
     def test_autopilot_skips_a_file_in_use_and_moves_the_rest(self):
         before = self.files()
-        real = os.rename
+        real = core.move_file
 
         def locked(a, b):
             if os.path.basename(a) == "c.zip":
                 raise PermissionError(32, "The file is being used by another process")
             real(a, b)
-        with mock.patch.object(core.os, "rename", locked):
+        with mock.patch.object(core, "move_file", locked):
             r = core.apply(self.root, self.plan()["moves"], auto=True, best_effort=True)
         self.assertEqual([x["src"] for x in r["failed"]], ["c.zip"])
         self.assertTrue(os.path.exists(os.path.join(self.root, "c.zip")))
@@ -399,6 +409,125 @@ class TryingToBreakIt(Base):
         self.assertIn("a.pdf", res["skipped"])
         self.assertEqual(read_bytes(os.path.join(self.root, "a.pdf")), b"a different new file")
         self.assertEqual(read_bytes(os.path.join(self.root, *self.dest_of(r, "a.pdf").split("/"))), bytes([0]))
+
+    def lock(self, name):
+        """name is open in another program: it can't be moved from anywhere"""
+        real = core.move_file
+
+        def locked(a, b):
+            if os.path.basename(a) == name:
+                raise PermissionError(13, "The file is being used by another process")
+            real(a, b)
+        return mock.patch.object(core, "move_file", locked)
+
+    def test_undo_carries_on_past_a_file_in_use_and_can_be_finished_later(self):
+        before = self.files()
+        r = core.apply(self.root, self.plan()["moves"])
+        with self.lock("c.zip"):
+            res = core.undo(r["id"])
+        self.assertEqual((res["restored"], res["stuck"]), (3, ["c.zip"]))
+        self.assertFalse(core.history()[0]["undone"])            # still there to finish
+        self.assertEqual(core.undo(r["id"])["restored"], 1)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(set(core.put_back(self.root)), set(before))
+
+    def test_a_tidy_that_cannot_be_fully_put_back_stays_in_history(self):
+        before = self.files()
+        real, fail = core.move_file, [False]
+
+        def bad(a, b):
+            if os.path.basename(a) == "c.zip":
+                fail[0] = True
+            if fail[0] and os.path.basename(a) in ("c.zip", "a.pdf"):       # c.zip stops the tidy; a.pdf then won't go back
+                raise PermissionError(13, "in use")
+            real(a, b)
+        with mock.patch.object(core, "move_file", bad):
+            with self.assertRaises(core.SortError) as cm:
+                core.apply(self.root, self.plan()["moves"])
+        self.assertNotIn("Everything was put back", str(cm.exception))
+        runs = core.history()
+        self.assertEqual([m["src"] for m in runs[0]["done"]], ["a.pdf"])
+        core.undo(runs[0]["id"])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_a_full_disk_never_costs_the_undo_record(self):
+        before = self.files()
+        real, calls = core.write_json, [0]
+
+        def full(path, data, indent=None):
+            calls[0] += 1
+            if calls[0] > 1:
+                raise OSError(28, "No space left on device")
+            real(path, data, indent)
+        with mock.patch.object(core, "write_json", full):
+            r = core.apply(self.root, self.plan()["moves"])
+        core.undo(r["id"])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_nothing_moves_if_the_undo_record_cannot_be_written(self):
+        before = self.files()
+        with mock.patch.object(core, "write_json", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(core.SortError):
+                core.apply(self.root, self.plan()["moves"])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_a_half_written_file_never_replaces_a_whole_one(self):
+        p = os.path.join(self.tmp, "x.json")
+        core.write_json(p, {"a": 1})
+        with self.assertRaises(TypeError):
+            core.write_json(p, {"a": object()})
+        self.assertEqual(core.read_json(p), {"a": 1})
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.endswith(".tmp")], [])
+
+    def test_undo_waits_for_an_unplugged_drive(self):
+        before = self.files()
+        r = core.apply(self.root, self.plan()["moves"])
+        os.rename(self.root, self.root + "-away")
+        with self.assertRaises(core.SortError):
+            core.undo(r["id"])
+        os.rename(self.root + "-away", self.root)
+        core.undo(r["id"])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_moving_never_replaces_a_file_that_appears_at_the_last_moment(self):
+        a, b = write(self.root, "a.pdf", b"a"), write(self.root, "b.pdf", b"b")
+        with mock.patch.object(core.os.path, "lexists", return_value=False):      # it wasn't there a moment ago
+            with self.assertRaises(OSError):
+                core.move_file(a, b)
+        self.assertEqual((read_bytes(a), read_bytes(b)), (b"a", b"b"))
+
+    def test_a_file_named_like_a_drawer_does_not_block_the_tidy(self):
+        write(self.root, "Documents", b"a file, not a folder")
+        write(self.root, "a.pdf", b"a")
+        before = snapshot(self.root)
+        r = core.apply(self.root, self.plan()["moves"])
+        self.assertEqual(self.dest_of(r, "a.pdf"), "Documents (2)/a.pdf")
+        core.undo(r["id"])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_links_and_downloads_in_progress_stay_put(self):
+        write(self.root, "film.mkv", b"half a film")
+        write(self.root, "film.mkv.aria2", b"progress")
+        write(self.root, "report.pdf", b"")                      # Firefox: an empty stand-in...
+        write(self.root, "xY3kQ.pdf.part", b"half a report")     # ...while the real thing arrives
+        real = write(self.root, "real.txt", b"r")
+        try:
+            os.symlink(real, os.path.join(self.root, "link.txt"))
+        except OSError:
+            pass                                                 # Windows without the right to make links
+        self.assertEqual([m["src"] for m in self.plan()["moves"]], ["real.txt"])
+
+    def test_a_locked_file_does_not_stop_the_scan(self):
+        write(self.root, "a.zip", b"1234")
+        write(self.root, "b.zip", b"1234")
+        with mock.patch.object(core, "sha256", side_effect=PermissionError(13, "in use")):
+            self.assertEqual(len(self.plan()["moves"]), 2)
+
+    def test_a_long_number_in_a_name_does_not_hang_the_scan(self):
+        t = time.time()
+        self.assertFalse(core.generic("file-1700000000000-1234567890123456789 a"))
+        self.assertTrue(core.generic("image (12) - copy") is False and core.generic("image_20240101-12 (3)"))
+        self.assertLess(time.time() - t, 1)
 
     def dest_of(self, record, src):
         return next(m["dest"] for m in record["done"] if m["src"] == src)
