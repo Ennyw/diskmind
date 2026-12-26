@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+**Sky: see everything you have at once.** Every file is a star, and files about the same thing sit together, named
+after what they share. Type in the search box and the matches light up where they are. Click a star to see the file, or
+press *Watch it fill up* to see your files arrive in the order you got them. It uses what Find already knows, so it's
+ready in seconds, works offline and moves nothing.
+
 ## 1.8.0 (2026-12-26)
 
 **Find reads the words inside your pictures.** Search for something that only appears in a screenshot, a
