@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0 (unreleased)
+## 1.8.0 (2026-12-26)
 
 **Find reads the words inside your pictures.** Search for something that only appears in a screenshot, a
 photographed receipt or a scanned PDF and it turns up, with the words quoted. It uses the text reader built into
