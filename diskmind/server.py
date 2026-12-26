@@ -11,6 +11,7 @@ left for you. Every run is in History and can be undone.
 import io
 import json
 import os
+import re
 import secrets
 import string
 import subprocess
@@ -30,28 +31,38 @@ from .eta import Eta, words
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 TOKEN = secrets.token_urlsafe(24)
 CONFIG = os.path.join(core.HOME, "config.json")
+WINDOWS = os.name == "nt"        # Space and Apps are about Windows' own folders, Recycle Bin and uninstallers
 WATCH_EVERY = 10          # seconds between checks for new files
+REINDEX = 30 * 60         # Find looks through the drawers again this often: files get saved straight into them too
 SETTLE = 8                # a folder must be quiet this long before it's rescanned
 AUTO_MIN_AGE = 45         # autopilot never moves a file younger than this (it may still be in use)
-IMAGE_EXT = {".png", ".jpg", ".jpeg", ".jpg_small", ".webp", ".gif", ".bmp", ".heic", ".tif", ".tiff", ".psd"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".jpg_small", ".jfif", ".webp", ".gif", ".bmp", ".heic", ".heif", ".avif", ".tif", ".tiff", ".psd"}
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon"}
 
 
 # ---------------------------------------------------------------- settings
+config_lock = threading.RLock()       # held from reading the settings to saving them, so no two changes undo each other
+
+
 def load_config():
-    try:
-        return read_json(CONFIG)
-    except (OSError, ValueError):
-        return {}
+    with config_lock:
+        try:
+            cfg = read_json(CONFIG)
+        except FileNotFoundError:
+            return {}
+        except ValueError:                # damaged: start again, but keep the old file to look at
+            try:
+                os.replace(CONFIG, CONFIG + ".damaged")
+            except OSError:
+                pass
+            return {}
+        return cfg if isinstance(cfg, dict) else {}
 
 
 def save_config(cfg):
-    os.makedirs(core.HOME, exist_ok=True)
-    tmp = CONFIG + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=1)
-    os.replace(tmp, CONFIG)
+    with config_lock:
+        core.write_json(CONFIG, cfg, indent=1)
 
 
 def norm(p):
@@ -96,8 +107,36 @@ def legacy_place(name):
     return None
 
 
+def unix_folder(name):
+    """macOS calls Videos "Movies"; Linux desktops keep the real places, often in another language, in a settings file"""
+    home = os.path.expanduser("~")
+    if sys.platform == "darwin":
+        p = os.path.join(home, "Movies" if name == "Videos" else name)
+        return p if os.path.isdir(p) else None
+    if os.name == "nt":
+        return None
+    try:
+        conf = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+        with open(os.path.join(conf, "user-dirs.dirs"), encoding="utf-8") as f:
+            m = re.search(rf'^\s*XDG_{name.upper().rstrip("S") if name == "Downloads" else name.upper()}_DIR="(.*)"', f.read(), re.M)
+    except (OSError, ValueError):
+        return None
+    p = os.path.normpath(m.group(1).replace("$HOME", home)) if m else ""
+    return p if os.path.isdir(p) and norm(p) != norm(home) else None        # a place you turned off points at home
+
+
 def place(name):
-    return windows_folder(name) or legacy_place(name)
+    return windows_folder(name) or unix_folder(name) or legacy_place(name)
+
+
+def show(path, select=False):
+    """open path in its usual app or, with select, show it in the file manager"""
+    if os.name == "nt":
+        subprocess.Popen(["explorer", "/select,", path]) if select else os.startfile(path)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", *(["-R"] if select else []), path])
+    else:
+        subprocess.Popen(["xdg-open", os.path.dirname(path) if select else path])
 
 
 def known_places():
@@ -119,6 +158,11 @@ def place_kind(path):
 
 
 def watched():
+    with config_lock:
+        return _watched()
+
+
+def _watched():
     cfg = load_config()
     if "watch" not in cfg:              # first run: every everyday place, nothing to set up
         cfg.update(watch=[p for p in known_places() if not core.protected(p)], places=2)
@@ -178,8 +222,7 @@ def folder(path):
 
 def signature(path):
     try:
-        return frozenset((e.name, e.stat().st_size, int(e.stat().st_mtime)) for e in os.scandir(path)
-                         if core.loose_entry(e))
+        return frozenset((e.name, e.stat().st_size, int(e.stat().st_mtime)) for e in core.loose_files(path))
     except OSError:
         return frozenset()
 
@@ -219,9 +262,13 @@ def worker():
         try:
             plan = core.make_plan(path, progress=progress, use_ai=True, place_kind=place_kind(path))
             clock.update("Done")
-            cfg = load_config()
-            cfg["speeds"] = clock.learned()
-            save_config(cfg)
+            try:
+                with config_lock:
+                    cfg = load_config()
+                    cfg["speeds"] = clock.learned()
+                    save_config(cfg)
+            except OSError:
+                pass                          # only the time estimate: never worth losing the scan over
             with Desk.lock:
                 f.update(plan=plan, status="ready" if plan["moves"] else "clean", scanned=time.time())
             if autopilot_on(path) and plan["moves"]:
@@ -235,7 +282,8 @@ def auto_put_away(f):
     on, since = keep_tidy()
     since = since if on else 0                   # only files that arrived after "Keep it tidy" was switched on
     stuck = f.setdefault("stuck", set())          # files Autopilot couldn't move; tried again once they change
-    moves = [dict(m, skip=bool(m.get("unsure")) or now - m["mtime"] < AUTO_MIN_AGE or m.get("arrived", now) < since
+    undone = core.put_back(f["path"])            # you undid moving these, so they stay where you put them
+    moves = [dict(m, skip=bool(m.get("unsure")) or m.get("arrived", now) <= undone.get(m["src"], 0) or now - m["mtime"] < AUTO_MIN_AGE or m.get("arrived", now) < since
                   or (m["src"], m["size"], m["mtime"]) in stuck)
              for m in f["plan"]["moves"]]
     young = [m["mtime"] for m in moves if not m.get("unsure") and m["skip"]]
@@ -297,7 +345,7 @@ def summary(f):
         out.update(loose=len(ms), sure=len(sure), unsure=len(ms) - len(sure), dups=len(dups),
                    dup_bytes=sum(m["size"] for m in dups),
                    drawers=len({m["dest"].split("/")[0] for m in ms}),
-                   pile=[{"id": m["id"], "ext": os.path.splitext(m["src"])[1][1:].upper() or "FILE",
+                   pile=[{"src": m["src"], "mtime": m["mtime"], "ext": os.path.splitext(m["src"])[1][1:].upper() or "FILE",
                           "img": os.path.splitext(m["src"])[1].lower() in IMAGE_EXT} for m in pile],
                    created=plan["created"])
     return out
@@ -355,7 +403,7 @@ def finder():
             pass
     last = None
     while True:
-        _find_due.wait(90)
+        asked = _find_due.wait(90)
         _find_due.clear()
         try:
             paths = watched()
@@ -364,9 +412,13 @@ def finder():
                 _find_due.set()
                 continue
             sig = [(p, signature(p)) for p in paths]
-            if sig != last:
+            if sig != last or asked or time.time() - find.Index.built > REINDEX:
                 find.build(paths)
                 last = sig
+            while find.read_pictures() and not _find_due.is_set():      # a few at a time, giving way to new files
+                time.sleep(0.2)
+                if any(f["status"] == "scanning" for f in list(Desk.folders.values())):
+                    time.sleep(5)
         except Exception:
             pass
 
@@ -403,19 +455,17 @@ def browse(path):
     return {"path": path, "parent": parent if parent != path else "", "dirs": dirs, "loose": len(signature(path))}
 
 
-def thumbnail(root, i):
+def thumbnail(root, src):
     f = Desk.folders.get(norm(root))
-    if not f or not f["plan"]:
+    plan = f["plan"] if f else None
+    m = next((m for m in plan["moves"] if m["src"] == src), None) if plan else None
+    if not m or m.get("cloud"):               # don't download a cloud-only file for a thumbnail
         return None
-    key = (norm(root), f["plan"]["created"], i)
+    key = (norm(root), src, m["size"], m["mtime"])
     if key in Desk.thumbs:
         return Desk.thumbs[key]
-    data = None
     try:
-        m = f["plan"]["moves"][i]
-        if m.get("cloud"):                    # don't download a cloud-only file for a thumbnail
-            return None
-        data = make_thumb(os.path.join(f["path"], m["src"]))
+        data = make_thumb(os.path.join(f["path"], src))
     except Exception:
         data = None
     if len(Desk.thumbs) > 2000:
@@ -431,7 +481,7 @@ def make_thumb(path):
         pillow_heif.register_heif_opener()
     except ImportError:
         pass
-    with Image.open(path) as src:
+    with Image.open(path, formats=core.picture_formats()) as src:
         src.seek(0)
         src.thumbnail((360, 360))
         im = src.copy()
@@ -451,17 +501,25 @@ def found_file(path):
     return next((f for f in find.Index.files if os.path.normcase(f["path"]) == n), None)
 
 
-def edited_moves(plan, edits, only_sure=False):
-    edits = {int(e["id"]): e for e in edits or []}
-    out = []
+def sure_moves(plan):
+    return [dict(m, skip=bool(m.get("unsure"))) for m in plan["moves"]]
+
+
+def edited_moves(plan, edits):
+    """(moves, left): the plan with what you chose on screen, matched by file. The folder may have been scanned again
+    since the screen was drawn, so a file you didn't see, or one that changed since, stays where it is; left
+    is how many files you did choose to move that were passed over for that."""
+    seen = {str(e.get("src")): e for e in edits or []}
+    out, matched = [], set()
     for m in plan["moves"]:
-        e = edits.get(m["id"], {})
-        m2 = dict(m)
-        if "dest" in e:
-            m2["dest"] = str(e["dest"])
-        m2["skip"] = bool(e.get("skip", only_sure and m.get("unsure")))
+        e = seen.get(m["src"])
+        same = e is not None and e.get("size") == m["size"] and e.get("mtime") == m["mtime"]
+        m2 = dict(m, skip=not same or bool(e.get("skip")))
+        if same:
+            matched.add(m["src"])
+            m2["dest"] = str(e.get("dest") or m["dest"])
         out.append(m2)
-    return out
+    return out, sum(1 for k, e in seen.items() if k not in matched and not e.get("skip"))
 
 
 # ---------------------------------------------------------------- HTTP
@@ -477,21 +535,51 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 
     def fail(self, msg, status=400):
         self.send_json({"error": msg}, status)
 
+    def local(self):
+        """asked for by this computer's own name for itself. A website can point its own name at 127.0.0.1 and
+        have your browser fetch from here; it would then read the page, and the token in it, as its own."""
+        return self.headers.get("Host", "").rsplit(":", 1)[0].lower() in ("127.0.0.1", "localhost")
+
     def authorised(self):
-        host = self.headers.get("Host", "")
-        return self.headers.get("X-DiskMind-Token") == TOKEN and host.split(":")[0] in ("127.0.0.1", "localhost")
+        return self.local() and secrets.compare_digest(self.headers.get("X-DiskMind-Token", "").encode(), TOKEN.encode())
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
-        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+        if not 0 <= n <= 64 << 20:
+            raise ValueError("too big")
+        data = json.loads(self.rfile.read(n) or b"{}") if n else {}
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+        return data
 
     def do_GET(self):
+        self.answer(self.get)
+
+    def do_POST(self):
+        self.answer(self.post)
+
+    def answer(self, handle):
+        """whatever goes wrong, the window gets a reason rather than a dropped connection"""
+        try:
+            handle()
+        except ConnectionError:              # the window closed or moved on
+            pass
+        except Exception as e:
+            try:
+                self.fail(f"Something went wrong: {e}", 500)
+            except OSError:
+                pass
+
+    def get(self):
+        if not self.local():
+            return self.fail("not allowed", 403)
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if not u.path.startswith("/api/"):
@@ -504,7 +592,7 @@ class Handler(BaseHTTPRequestHandler):
                     f = found_file(q["file"])
                     data = make_thumb(f["path"]) if f and f["kind"] == "Images" and not f["cloud"] else None
                 else:
-                    data = thumbnail(q.get("root", ""), int(q.get("i", -1)))
+                    data = thumbnail(q.get("root", ""), q.get("src", ""))
             except Exception:
                 data = None
             if not data:
@@ -526,9 +614,10 @@ class Handler(BaseHTTPRequestHandler):
             with Desk.lock:
                 folders = [summary(folder(p)) for p in paths]
             mine = {norm(x) for x in paths}
+            no_ai = next((f["plan"]["no_ai"] for f in Desk.folders.values() if f["plan"] and f["plan"].get("no_ai")), None)
             places = [{"name": os.path.basename(p), "path": p} for p in known_places() if norm(p) not in mine]
             return self.send_json({"folders": folders, "places": places, "memory": memory_stats(), "keep_tidy": keep_tidy()[0],
-                                   "found": found_folders(paths),
+                                   "found": found_folders(paths), "no_ai": no_ai,
                                    "events": [e for e in Desk.events if e["when"] > since], "now": time.time(),
                                    "busy": any(f["status"] in ("scanning", "queued") for f in folders)})
         if u.path == "/api/plan":
@@ -540,6 +629,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"runs": [run_summary(r) for r in core.history()[:30]]})
         if u.path == "/api/browse":
             return self.send_json(browse(q.get("path", "")))
+        if not WINDOWS and u.path in ("/api/space", "/api/apps", "/api/deletable"):
+            return self.fail("Space and Apps are only on Windows.", 404)
         if u.path == "/api/space":
             st = space.status()
             path = q.get("path") or (st["drives"][0]["path"] if st["drives"] else "")
@@ -563,7 +654,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"results": find.search(q.get("q", "")), **find.status()})
         self.fail("unknown endpoint", 404)
 
-    def do_POST(self):
+    def post(self):
         if not self.authorised():
             return self.fail("not allowed", 403)
         try:
@@ -574,33 +665,38 @@ class Handler(BaseHTTPRequestHandler):
         raw = str(data.get("root") or "").strip().strip('"')
         root = os.path.abspath(raw) if raw else ""
 
+        if not WINDOWS and path in ("/api/space/scan", "/api/recycle", "/api/uninstall", "/api/store-apps"):
+            return self.fail("Space and Apps are only on Windows.", 404)
         if path == "/api/watch":
             if not os.path.isdir(root):
                 return self.fail("That folder doesn't exist. Check the path or pick one with Browse.")
             why = core.protected(root)
             if why and data.get("on", True):
                 return self.fail(why)
-            watched()
-            cfg = load_config()
-            cur = [p for p in cfg.get("watch", []) if norm(p) != norm(root)]
-            skipped = [p for p in cfg.get("skipped", []) if norm(p) != norm(root)]
-            if data.get("on", True):
-                cur.append(root)
-                cfg.update(watch=cur, skipped=skipped)
-                save_config(cfg)
-                enqueue(root, front=True)
-            else:
-                if norm(root) in {norm(p) for p in known_places()}:
+            on = bool(data.get("on", True))
+            with config_lock:
+                watched()
+                cfg = load_config()
+                cur = [p for p in cfg.get("watch", []) if norm(p) != norm(root)]
+                skipped = [p for p in cfg.get("skipped", []) if norm(p) != norm(root)]
+                if on:
+                    cur.append(root)
+                elif norm(root) in {norm(p) for p in known_places()}:
                     skipped.append(root)             # an everyday place you turned off stays off
                 cfg.update(watch=cur, skipped=skipped)
                 save_config(cfg)
+            if on:
+                enqueue(root, front=True)
+            else:
                 Desk.folders.pop(norm(root), None)
+                find_soon()                          # and Find forgets what was in it
             return self.send_json({"ok": True, "root": root})
         if path == "/api/autopilot":           # "Keep it tidy": one switch for every place, new files only
-            cfg = load_config()
-            cfg["keep_tidy"] = {"on": bool(data.get("on")), "since": time.time()}
-            cfg.pop("autopilot", None)
-            save_config(cfg)
+            with config_lock:
+                cfg = load_config()
+                cfg["keep_tidy"] = {"on": bool(data.get("on")), "since": time.time()}
+                cfg.pop("autopilot", None)
+                save_config(cfg)
             return self.send_json({"ok": True})
         if path == "/api/scan":
             if not os.path.isdir(root):
@@ -611,7 +707,10 @@ class Handler(BaseHTTPRequestHandler):
             f = Desk.folders.get(norm(root))
             if not f or not f["plan"]:
                 return self.fail("DiskMind hasn't looked at that folder yet.")
-            moves = edited_moves(f["plan"], data.get("moves"), only_sure=bool(data.get("only_sure")))
+            moves, left = edited_moves(f["plan"], data.get("moves"))
+            if left and all(m["skip"] for m in moves):
+                enqueue(f["path"], front=True)
+                return self.fail("Those files changed or moved since you opened this. Have another look.", 409)
             try:
                 with Desk.apply_lock:
                     record = core.apply(f["path"], moves)
@@ -626,7 +725,7 @@ class Handler(BaseHTTPRequestHandler):
             with Desk.lock:
                 f.update(plan=None, status="queued")
             enqueue(f["path"], front=True)
-            return self.send_json({"ok": True, "run": run_summary(record), "learned": learned})
+            return self.send_json({"ok": True, "run": run_summary(record), "learned": learned, "left": left})
         if path == "/api/apply-all":
             runs, errors = [], []
             for p in watched():
@@ -635,7 +734,7 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 try:
                     with Desk.apply_lock:
-                        record = core.apply(f["path"], edited_moves(f["plan"], [], only_sure=True))
+                        record = core.apply(f["path"], sure_moves(f["plan"]))
                     runs.append(run_summary(record))
                     with Desk.lock:
                         f.update(plan=None, status="queued")
@@ -645,7 +744,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "runs": runs, "errors": errors})
         if path == "/api/undo":
             try:
-                res = core.undo(str(data.get("id", "")))
+                with Desk.apply_lock:
+                    res = core.undo(str(data.get("id", "")))
             except core.SortError as e:
                 return self.fail(str(e), 409)
             if norm(res["root"]) in Desk.folders:
@@ -671,23 +771,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True})
         if path == "/api/open-file":                # open a file Find showed, in its usual app
             f = found_file(root)
-            if not f or f["kind"] in ("Installers", "Code", "Other") or not os.path.isfile(f["path"]):
+            if not f or f["kind"] not in find.OPENS or not os.path.isfile(f["path"]):
                 return self.fail("DiskMind only opens documents, pictures, videos and music. Use Show in folder instead.")
-            os.startfile(f["path"])
+            show(f["path"])
             return self.send_json({"ok": True})
         if path == "/api/reveal":                   # show a file in Explorer, selected
             if not os.path.exists(root):
                 return self.fail("That isn't there any more.")
-            if os.name == "nt":
-                subprocess.Popen(["explorer", "/select,", root])
+            show(root, select=True)
             return self.send_json({"ok": True})
         if path == "/api/open":
             if not os.path.isdir(root):
                 return self.fail("That folder no longer exists.")
-            if os.name == "nt":
-                os.startfile(root)
-            else:
-                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", root])
+            show(root)
             return self.send_json({"ok": True})
         self.fail("unknown endpoint", 404)
 
@@ -702,12 +798,16 @@ class Handler(BaseHTTPRequestHandler):
             data = f.read()
         if name == "index.html":
             data = data.replace(b"__DISKMIND_TOKEN__", TOKEN.encode())
+            data = data.replace(b"__DISKMIND_SYSTEM__", b"windows" if WINDOWS else b"other")
         self.send_response(200)
         self.send_header("Content-Type", TYPES.get(os.path.splitext(full)[1], "application/octet-stream"))
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'")
+                         "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; "
+                         "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
         self.wfile.write(data)
@@ -732,7 +832,8 @@ def serve(port=8765, open_browser=True, app=True):
     threading.Thread(target=worker, daemon=True, name="diskmind-worker").start()
     threading.Thread(target=watcher, daemon=True, name="diskmind-watcher").start()
     threading.Thread(target=finder, daemon=True, name="diskmind-find").start()
-    threading.Thread(target=spacer, daemon=True, name="diskmind-space").start()
+    if WINDOWS:
+        threading.Thread(target=spacer, daemon=True, name="diskmind-space").start()
     find_soon()
     url = f"http://127.0.0.1:{httpd.server_port}/"
     window.mark_running(httpd.server_port)

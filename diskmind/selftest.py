@@ -59,6 +59,22 @@ def run(report_path):
         lines.append(f"Picture search: screenshot {float(q[0] @ img):.3f}, dog on a beach {float(q[1] @ img):.3f}")
         if not float(q[0] @ img) > float(q[1] @ img):
             raise RuntimeError("picture search ranked a dog above the screenshot it was shown")
+        from . import ocr
+        page = Image.new("RGB", (900, 200), (255, 255, 255))
+        ImageDraw.Draw(page).text((40, 60), "Invoice total 4471", fill=(0, 0, 0), font_size=60)
+        page.save(os.path.join(tmp, "page.png"))
+        page.save(os.path.join(tmp, "scan.pdf"))
+        if ocr.available():
+            for name in ("page.png", "scan.pdf"):
+                said = ocr.read_file(os.path.join(tmp, name))
+                lines.append(f"Words in {name}: {said!r}")
+                if "invoice" not in said.lower() or "4471" not in said:
+                    raise RuntimeError("the words in a picture weren't read")
+        else:
+            if os.name == "nt":
+                from winrt.windows.media.ocr import OcrEngine       # must at least be in the app
+                lines.append(f"Reading pictures: Windows has {len(list(OcrEngine.available_recognizer_languages))} languages for it here")
+            lines.append("Reading pictures: not available on this computer")
     except Exception:
         ok = False
         lines.append(traceback.format_exc())

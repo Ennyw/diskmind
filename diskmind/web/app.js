@@ -36,8 +36,9 @@ const leaf = (f) => (f === "_Duplicates" ? "Duplicates" : f.split("/").pop());
 const pretty = (f) => (f === "_Duplicates" ? "Duplicates" : f.replace(/\//g, " / "));
 const mb = (b) => (!b ? "Empty" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
 const safePart = (s) => s.replace(/[<>:"\\|?*\x00-\x1f]/g, "").trim().replace(/[. ]+$/, "");
-const thumbUrl = (root, i) => `/api/thumb?root=${encodeURIComponent(root)}&i=${i}&t=${encodeURIComponent(TOKEN)}`;
-const IMG = /^(PNG|JPE?G|JPG_SMALL|WEBP|GIF|BMP|HEIC|TIFF?|PSD)$/;
+const uri = (x) => { try { return encodeURIComponent(x); } catch { return ""; } };     // a broken file name has no address
+const thumbUrl = (root, m) => `/api/thumb?root=${uri(root)}&src=${uri(m.src)}&v=${m.mtime}&t=${encodeURIComponent(TOKEN)}`;
+const IMG = /^(PNG|JPE?G|JPG_SMALL|JFIF|WEBP|GIF|BMP|HEIC|HEIF|AVIF|TIFF?|PSD)$/;
 function ago(t) {
   const s = Date.now() / 1000 - t;
   if (s < 60) return "just now";
@@ -187,7 +188,7 @@ function headline(a, b) { return h("h1", { class: "headline" }, h("span", {}, a)
 function whereBtn(f) {
   return h("span", { class: "r-nav" },
     h("button", { type: "button", class: "back", onclick: () => { if (leaveOk()) select(null); } }, s("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, s("path", { d: "M10 3.5 5.5 8 10 12.5" })), "Everything"),
-    h("button", { type: "button", class: "where", title: "Show in Explorer", onclick: () => api("/api/open", { root: f.path }).catch(fail) },
+    h("button", { type: "button", class: "where", title: "Show in folder", onclick: () => api("/api/open", { root: f.path }).catch(fail) },
       h("span", {}, f.path), icon(ICON.open)));
 }
 
@@ -213,7 +214,7 @@ function featureTile() {
   const ext = extOf(m.src).slice(1).toUpperCase() || "FILE";
   const art = h("div", { class: "art" });
   if (IMG.test(ext)) {
-    const img = h("img", { src: thumbUrl(S.root, m.id), alt: "", draggable: "false" });
+    const img = h("img", { src: thumbUrl(S.root, m), alt: "", draggable: "false" });
     img.onerror = () => img.replaceWith(h("span", { class: "ext" }, ext));
     art.append(img);
   } else art.append(h("span", { class: "ext" }, ext));
@@ -334,7 +335,7 @@ function renderHome(force = false) {
   const d = S.desk;
   if (!d) return;
   const fs = d.folders;
-  const key = JSON.stringify(["home", d.keep_tidy, S.busy, (d.found || []).map((x) => x.path), fs.map((f) => [f.path, f.status, f.loose, f.sure, f.unsure, f.done, f.total, f.left, f.error, f.created])]);
+  const key = JSON.stringify(["home", d.no_ai, d.keep_tidy, S.busy, (d.found || []).map((x) => x.path), fs.map((f) => [f.path, f.status, f.loose, f.sure, f.unsure, f.done, f.total, f.left, f.error, f.created])]);
   if (!force && S.drawn === key) return;
   S.drawn = key;
   const looking = fs.filter(busyF), ready = fs.filter((f) => f.loose);
@@ -372,7 +373,7 @@ function renderHome(force = false) {
     const strip = h("span", { class: "strip", "aria-hidden": "true" }, (f.pile || []).slice(0, 5).map((p) => {
       const box = h("div", { class: "th" });
       if (p.img) {
-        const img = h("img", { src: thumbUrl(f.path, p.id), alt: "", loading: "lazy", draggable: "false" });
+        const img = h("img", { src: thumbUrl(f.path, p), alt: "", loading: "lazy", draggable: "false" });
         img.onerror = () => img.replaceWith(h("span", { class: "ext" }, p.ext));
         box.append(img);
       } else box.append(h("span", { class: "ext" }, p.ext));
@@ -389,7 +390,8 @@ function renderHome(force = false) {
   $("main").replaceChildren(h("div", { class: "home" },
     h("div", { class: "desk" },
       h("div", { class: "left" }, headline("Every file", "in its place"),
-        h("p", { class: "lede" }, "DiskMind looks after your Desktop, Downloads, Documents, Pictures, Videos and Music by itself. It works out where every loose file belongs with AI that runs on this computer.")),
+        h("p", { class: "lede" }, "DiskMind looks after your Desktop, Downloads, Documents, Pictures, Videos and Music by itself. It works out where every loose file belongs with AI that runs on this computer."),
+        d.no_ai ? h("p", { class: "sub call", title: d.no_ai }, "The AI isn't running, so files are being sorted by type only.") : null),
       h("div", { class: "right" }, ...left,
         h("div", { class: "duo" }, askTile(ready, ask, sure), keepTile()))),
     h("section", { class: "drawers-sec" },
@@ -542,7 +544,7 @@ function thumb(m) {
   const ext = extOf(m.src).slice(1).toUpperCase() || "FILE";
   const box = h("div", { class: "th" });
   if (IMG.test(ext)) {
-    const img = h("img", { src: thumbUrl(S.root, m.id), alt: "", loading: "lazy", draggable: "false" });
+    const img = h("img", { src: thumbUrl(S.root, m), alt: "", loading: "lazy", draggable: "false" });
     img.onerror = () => img.replaceWith(h("span", { class: "ext" }, ext));
     box.append(img);
   } else box.append(h("span", { class: "ext" }, ext));
@@ -612,8 +614,9 @@ async function tidy() {
   btn.textContent = "Tidying";
   await sweep();
   try {
-    const r = await api("/api/apply", { root: f.path, moves: S.moves.map((m) => ({ id: m.id, dest: m.dest, skip: m.skip || m.unsure })) });
-    toast(`Tidied ${plural(r.run.files, "file")}.` + (r.learned ? ` DiskMind learned from ${plural(r.learned, "correction")}.` : ""),
+    const r = await api("/api/apply", { root: f.path, moves: S.moves.map((m) => ({ src: m.src, size: m.size, mtime: m.mtime, dest: m.dest, skip: m.skip || m.unsure })) });
+    toast(`Tidied ${plural(r.run.files, "file")}.` + (r.learned ? ` DiskMind learned from ${plural(r.learned, "correction")}.` : "") +
+      (r.left ? ` ${plural(r.left, "file")} changed since you looked, so ${r.left === 1 ? "it was" : "they were"} left alone.` : ""),
       { action: { label: "Undo", run: () => undo([r.run.id]) }, ms: 12000 });
     S.moves = S.moves.filter((m) => m.unsure && !m.skip);   // what's left until the rescan lands
     S.dirty = false; S.open.clear();
@@ -634,11 +637,12 @@ async function setKeep(on) {
 }
 
 async function undo(ids) {
-  let back = 0, skipped = 0;
+  let back = 0, skipped = 0, stuck = 0;
   for (const id of ids) {
-    try { const r = await api("/api/undo", { id }); back += r.restored; skipped += r.skipped.length; } catch (e) { fail(e); }
+    try { const r = await api("/api/undo", { id }); back += r.restored; skipped += r.skipped.length; stuck += r.stuck.length; } catch (e) { fail(e); }
   }
   if (back || skipped) toast(`Put back ${plural(back, "file")}.` + (skipped ? ` ${plural(skipped, "file")} stayed, because something else is there now.` : ""));
+  if (stuck) toast(`${plural(stuck, "file")} couldn't go back because another program is using ${stuck === 1 ? "it" : "them"}. Close it, then undo again from History.`, { error: true });
   if (!S.dirty) S.scanned = null;
   refresh();
   if ($("history").open) loadHistory();
@@ -699,8 +703,8 @@ const STANDARD = ["Images/Screenshots", "Images/Photos", "Images/Artwork", "Imag
   "Images/Thumbnails & banners", "Images/Documents & receipts", "Images/Products", "Images/GIFs", "Images/Other images",
   "Documents/Invoices & receipts", "Documents/School & college", "Documents/CV & jobs", "Documents/Money & bank",
   "Documents/Tickets & bookings", "Documents/Letters & forms", "Documents/Guides & manuals", "Documents/Notes",
-  "Documents/Work & projects", "Documents/Writing & scripts", "Documents", "Videos", "Audio", "Archives", "Installers",
-  "Spreadsheets", "Presentations", "Code", "Other"];
+  "Documents/Work & projects", "Documents/Writing & scripts", "Documents", "Videos", "Audio", "Books", "Archives", "Installers",
+  "Spreadsheets", "Presentations", "Emails", "Calendar & contacts", "Fonts", "3D", "Code", "Other"];
 
 // ---------------------------------------------------------------- the popover: rename, move, leave
 let popFor = null, popAll = [];
@@ -838,18 +842,17 @@ async function runFind(q) {
     const isImg = r.kind === "Images";
     const box = h("div", { class: "th" });
     if (isImg) {
-      const img = h("img", { src: `/api/thumb?file=${encodeURIComponent(r.path)}&t=${encodeURIComponent(TOKEN)}`, alt: "", loading: "lazy" });
+      const img = h("img", { src: `/api/thumb?file=${uri(r.path)}&t=${encodeURIComponent(TOKEN)}`, alt: "", loading: "lazy" });
       img.onerror = () => img.replaceWith(h("span", { class: "ext" }, extOf(r.name).slice(1).toUpperCase() || "FILE"));
       box.append(img);
     } else box.append(h("span", { class: "ext" }, extOf(r.name).slice(1).toUpperCase() || "FILE"));
-    const canOpen = !["Installers", "Code", "Other"].includes(r.kind);
     return h("li", { class: "hit" }, box,
       h("div", { class: "hit-text" },
         h("b", { title: r.path }, r.name),
         r.why ? h("span", { class: "why2" }, r.why) : null,
         h("span", { class: "meta" }, `${r.where}  ·  ${when(r.mtime)}  ·  ${mb(r.size)}`)),
       h("div", { class: "hit-act" },
-        canOpen ? h("button", { type: "button", class: "btn ghost", onclick: () => api("/api/open-file", { root: r.path }).catch(fail) }, ic("open"), "Open") : null,
+        r.open ? h("button", { type: "button", class: "btn ghost", onclick: () => api("/api/open-file", { root: r.path }).catch(fail) }, ic("open"), "Open") : null,
         h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(r.path) }, ic("folder"), "Show in folder")));
   });
   $("main").replaceChildren(h("div", { class: "findv" },
@@ -860,8 +863,8 @@ async function runFind(q) {
 }
 
 // ---------------------------------------------------------------- Space: what's taking up room
-S.spacePath = null; S.spaceSel = null;
-let spaceTimer;
+S.spacePath = null; S.spaceSel = null; S.spaceFocus = null;      // spaceFocus: the block the keyboard should land on next
+let spaceTimer, pickTimer;
 async function loadSpace(path = S.spacePath) {
   clearTimeout(spaceTimer);
   if (S.view !== "space") return;
@@ -869,6 +872,8 @@ async function loadSpace(path = S.spacePath) {
   try { d = await api("/api/space" + (path ? "?path=" + encodeURIComponent(path) : "")); } catch (e) { return fail(e); }
   if (S.view !== "space") return;
   if (d.node) S.spacePath = d.node.path;
+  const on = document.activeElement?.closest?.(".tm");       // a refresh during a scan mustn't lose the keyboard's place
+  if (on && !S.spaceFocus) S.spaceFocus = on.dataset.path;
   renderSpace(d);
   if (d.state === "scanning") spaceTimer = setTimeout(() => loadSpace(), 1500);
 }
@@ -895,24 +900,63 @@ function renderSpace(d) {
   }
   const crumbs = h("nav", { class: "crumbs", "aria-label": "Where you are" }, n.crumbs.map((c, i) =>
     i === n.crumbs.length - 1 ? h("span", { "aria-current": "page" }, c.name) : h("button", { type: "button", class: "link", onclick: () => { S.spaceSel = null; loadSpace(c.path); } }, c.name)));
-  const map = h("div", { class: "tile treemap", role: "list", "aria-label": `What's in ${n.name}, biggest first` });
+  const map = h("div", { class: "tile treemap", role: "group", "aria-label": `What's in ${n.name}, biggest first. Arrow keys move, Enter goes inside, Backspace goes up.` });
+  let blocks = [];
+  const go = (path, focus) => { S.spaceSel = null; S.spaceFocus = focus || null; loadSpace(path); };
+  map.addEventListener("keydown", (e) => {
+    const at = blocks.find((b) => b.el === document.activeElement);
+    if (!at || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "Backspace") {
+      e.preventDefault();
+      const up = n.crumbs[n.crumbs.length - 2];
+      return up && go(up.path, n.path);                    // and land on the folder you came out of
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (at.r.dir && at.r.open) return go(at.r.path, true);
+      clearTimeout(pickTimer);
+      return selectSpace(at.r, n).then(() => document.querySelector("#space-pick button:last-of-type:not(:disabled)")?.focus());
+    }
+    const to = e.key === "Home" ? blocks[0] : e.key === "End" ? blocks[blocks.length - 1] : neighbour(blocks, at, e.key);
+    if (!/^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(e.key)) return;
+    e.preventDefault();
+    if (to) focusBlock(to);
+  });
+  const focusBlock = (b) => {
+    for (const x of blocks) x.el.tabIndex = x === b ? 0 : -1;      // Tab stops once at the map, then moves on to the panel
+    b.el.focus();
+    clearTimeout(pickTimer);
+    pickTimer = setTimeout(() => selectSpace(b.r, n), 150);
+  };
   const items = n.kids.filter((k) => k.size > 0).map((k) => ({ ...k, v: k.size }));
   if (n.small > n.size * 0.004) items.push({ name: "Smaller items", size: n.small, v: n.small, rest: true });
   const draw = () => {
     const W = map.clientWidth, H = map.clientHeight;
     if (!W || !H) return;
+    const held = map.contains(document.activeElement) ? document.activeElement.dataset.path : null;
+    blocks = [];
     map.replaceChildren(...squarify(items.filter((x) => x.v > 0).sort((a, b) => b.v - a.v), 0, 0, W, H).map((r, i) => {
       const pct = n.size ? r.size / n.size : 0;
-      const el = h("button", {
-        type: "button", role: "listitem", class: "tm " + (r.rest ? "tm-rest" : r.dir ? "tm-d" + (i % 5) : "tm-f") + (S.spaceSel && S.spaceSel.path === r.path ? " sel" : ""),
-        title: `${r.name}\n${mb(r.size)} (${(pct * 100).toFixed(1)}%)`, "aria-label": `${r.name}, ${mb(r.size)}`,
-        onclick: () => { if (r.rest) return; if (r.dir && r.open && S.spaceSel && S.spaceSel.path === r.path) { S.spaceSel = null; loadSpace(r.path); } else selectSpace(r, n); },
-        ondblclick: () => { if (r.dir && r.open) { S.spaceSel = null; loadSpace(r.path); } },
+      const el = h(r.rest ? "div" : "button", {
+        type: r.rest ? null : "button", role: r.rest ? "img" : null, class: "tm " + (r.rest ? "tm-rest" : r.dir ? "tm-d" + (i % 5) : "tm-f") + (S.spaceSel && S.spaceSel.path === r.path ? " sel" : ""),
+        title: `${r.name}\n${mb(r.size)} (${(pct * 100).toFixed(1)}%)`, "aria-label": `${r.name}, ${r.rest ? "" : r.dir ? "folder, " : "file, "}${mb(r.size)}`,
+        dataset: r.rest ? null : { path: r.path }, tabindex: r.rest ? null : "-1",
+        onclick: () => { if (r.rest) return; if (r.dir && r.open && S.spaceSel && S.spaceSel.path === r.path) go(r.path); else selectSpace(r, n); },
+        ondblclick: () => { if (r.dir && r.open) go(r.path); },
       });
       Object.assign(el.style, { left: r.x + "px", top: r.y + "px", width: Math.max(0, r.w - 3) + "px", height: Math.max(0, r.h - 3) + "px" });
       if (r.w > 70 && r.h > 34) el.append(h("span", { class: "tm-name" }, r.name), h("span", { class: "tm-size" }, mb(r.size)));
+      if (!r.rest) blocks.push({ el, r });
       return el;
     }));
+    // keep, or put back, the keyboard's place: the same block after a redraw, the first one after going inside
+    const want = held || (S.spaceFocus && S.spaceFocus !== true ? S.spaceFocus : null) || (S.spaceSel && S.spaceSel.path);
+    const b = blocks.find((x) => x.r.path === want) || blocks[0];
+    if (!b) return;
+    b.el.tabIndex = 0;
+    if (held) b.el.focus();
+    else if (S.spaceFocus) focusBlock(b);
+    S.spaceFocus = null;
   };
   requestAnimationFrame(draw);
   new ResizeObserver(() => requestAnimationFrame(draw)).observe(map);
@@ -931,7 +975,7 @@ function renderSpace(d) {
 
 async function selectSpace(r, n) {
   S.spaceSel = { ...r, why: undefined };
-  document.querySelectorAll(".tm.sel").forEach((x) => x.classList.remove("sel"));
+  document.querySelectorAll(".tm").forEach((x) => x.classList.toggle("sel", x.dataset.path === r.path));
   renderPick(n);
   try {
     const d = await api("/api/deletable?path=" + encodeURIComponent(r.path));
@@ -943,9 +987,11 @@ function renderPick(n) {
   const side = $("space-pick");
   if (!side) return;
   const r = S.spaceSel;
+  const held = side.contains(document.activeElement) ? document.activeElement.textContent : null;     // this redraws when the
+  if (held) queueMicrotask(() => [...side.querySelectorAll("button")].find((b) => b.textContent === held)?.focus());  // answer about Delete lands
   if (!r) return side.replaceChildren(h("span", { class: "label" }, n.name),
     h("span", { class: "big thin" }, mb(n.size)),
-    h("p", { class: "note" }, `${plural(n.count || 0, "file")}. Click a block to see what it is, and click it again to go inside.`));
+    h("p", { class: "note" }, `${plural(n.count || 0, "file")}. Click a block to see what it is, and click it again to go inside. With the keyboard, Tab to the map and use the arrow keys, Enter and Backspace.`));
   side.replaceChildren(
     h("span", { class: "label" }, r.dir ? "Folder" : "File"),
     h("b", { class: "pick-name", title: r.path }, r.name),
@@ -955,7 +1001,7 @@ function renderPick(n) {
       r.dir && r.open ? h("button", { type: "button", class: "btn primary", onclick: () => { S.spaceSel = null; loadSpace(r.path); } }, "Go inside", ic("enter")) : null,
       h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(r.path) }, ic("folder"), "Show in folder"),
       r.why ? null : h("button", { type: "button", class: "btn ghost danger", disabled: r.why === undefined ? true : null, onclick: () => recycle(r) }, ic("trash"), "Delete")),
-    r.why ? h("p", { class: "note why3" }, r.why) : null);
+    ...(r.why ? [h("p", { class: "note why3" }, r.why)] : []));
 }
 
 async function recycle(r) {
@@ -967,8 +1013,27 @@ async function recycle(r) {
     await api("/api/recycle", { root: r.path });
     toast(`Moved ${r.name} to the Recycle Bin.`);
     S.spaceSel = null;
+    S.spaceFocus = true;
     loadSpace();
   } catch (e) { fail(e); }
+}
+
+// the block beside this one: the nearest edge that way first, then the one most level with where you are
+function neighbour(blocks, at, key) {
+  const across = key === "ArrowLeft" || key === "ArrowRight", ahead = key === "ArrowRight" || key === "ArrowDown";
+  if (!across && key !== "ArrowUp" && key !== "ArrowDown") return null;
+  const side = ({ r }) => (across ? { a: r.x, b: r.x + r.w, c: r.y, d: r.y + r.h } : { a: r.y, b: r.y + r.h, c: r.x, d: r.x + r.w });
+  const me = side(at), mid = (me.c + me.d) / 2;
+  let best = null, least = Infinity;
+  for (const x of blocks) {
+    if (x === at) continue;
+    const o = side(x), gap = ahead ? o.a - me.b : me.a - o.b;
+    if (gap < -1 || Math.min(o.d, me.d) - Math.max(o.c, me.c) <= 1) continue;
+    const off = mid < o.c ? o.c - mid : mid > o.d ? mid - o.d : 0;
+    const score = Math.round(gap) * 1000 + off;
+    if (score < least) { least = score; best = x; }
+  }
+  return best;
 }
 
 function squarify(items, x, y, w, h) {

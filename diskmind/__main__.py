@@ -59,7 +59,8 @@ def main(argv=None):
                 sys.exit("Nothing to undo.")
             res = core.undo(rid)
             print(f"Put back {res['restored']} files in {res['root']}" +
-                  (f"; skipped {len(res['skipped'])} that were already back or missing" if res["skipped"] else ""))
+                  (f"; skipped {len(res['skipped'])} that were already back or missing" if res["skipped"] else "") +
+                  (f"; {len(res['stuck'])} still in use, so run undo again once they're closed" if res["stuck"] else ""))
         elif cmd == "history":
             for r in core.history():
                 state = "undone" if r.get("undone") else "can undo"

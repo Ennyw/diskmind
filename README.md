@@ -40,7 +40,7 @@ Your Downloads folder is a pile because sorting it is boring, and file-type rule
 | **Names things properly** | `download (2).png` becomes `Website screenshot, 14 Dec 2026.png`. `document (3).pdf` becomes `Train ticket, 5 Dec 2026.pdf`. Good names, and camera names like `IMG_1234`, are left alone. |
 | **One button** | Every loose file on your PC, in one place. *Tidy everything* puts away the ones DiskMind is sure about; the rest wait for you, with its three best guesses as one-click answers. |
 | **Keep it tidy** | One switch. From then on, new files DiskMind is sure about put themselves away. Files that were already there wait for you. |
-| **Find anything** | Type what you're looking for in your own words: *bank letter from March*, *someone wearing sunglasses*, *the zip I downloaded last week*. DiskMind searches every place at once by what's actually in each picture, what each document says, what a file was called before it was tidied, and when it arrived. If nothing matches, it says so rather than guessing. |
+| **Find anything** | Type what you're looking for in your own words: *bank letter from March*, *someone wearing sunglasses*, *the zip I downloaded last week*. DiskMind searches every place at once by what's actually in each picture, the words inside screenshots and scans, what each document says, what a file was called before it was tidied, and when it arrived. If nothing matches, it says so rather than guessing. |
 | **Finds the mess for you** | It looks through every folder on your drives and offers the ones where you keep a jumble of your own files. Folders inside apps and games are never offered. |
 | **Space** | A map of every drive: the biggest folders and files as blocks you can click into, plus the largest files anywhere. Delete what you don't need, straight to the Recycle Bin. |
 | **Apps** | Every installed app, biggest first, with its real size. Uninstall opens the app's own uninstaller, the same one Windows uses. |
@@ -69,7 +69,8 @@ flowchart LR
 3. **Look-alikes go together.** If DiskMind is unsure about an image that is nearly identical to one it is sure about (a crop, another size, a re-save), the two embeddings are compared and the unsure one follows its twin.
 4. **Few-shot learning from your corrections.** Every file you move to a different drawer is saved as an example: its embedding and where you put it, in `~/.diskmind/memory.json`. Once two drawers have three examples each, a small logistic-regression classifier is trained on them. When it's at least 60% sure, it overrules the general model.
 5. **Search by what's in a picture.** CLIP's text encoder puts your words in the same space as the pictures, so *red car at the beach* can find a photo nobody ever named. Each match is judged against about 150 everyday descriptions (*a photo of a dog*, *a screenshot*, *a plain background*): a picture only counts if your words describe it better than those do, so a search with no real match returns nothing instead of the most average pictures.
-6. **Knowing when it doesn't know.** If no answer clearly wins, the file goes under *Needs you* instead of being guessed.
+6. **Reading words in pictures.** Find also reads the text inside screenshots, photographed receipts and scanned PDFs, using the text reader built into Windows, on your PC and in the languages Windows is set up for. It works through your pictures in the background, newest first, and reads each one once.
+7. **Knowing when it doesn't know.** If no answer clearly wins, the file goes under *Needs you* instead of being guessed.
 
 ### The models
 
@@ -89,16 +90,16 @@ On a real 244-file, 1.2 GB desktop folder, DiskMind sorted everything into 60 fo
 | DiskMind will never | Because |
 |---|---|
 | Delete anything by itself | Tidying never deletes: duplicates go to a drawer you check yourself. In Space, only what you choose is deleted, after you confirm, and it goes to the Recycle Bin so you can put it back |
-| Delete what Windows or an app needs | Space refuses Windows, Program Files and app-data folders, anything inside an installed app or game, your everyday places themselves and DiskMind's own files. Apps are removed only by their own uninstaller |
+| Delete what Windows or an app needs | Space refuses Windows, Program Files and app-data folders, anything inside an installed app or game, folders that hold one, your everyday places themselves and DiskMind's own files. Apps are removed only by their own uninstaller |
 | Overwrite anything | Clashing names get a number: `notes (2).txt` |
 | Move a file you didn't approve | Nothing moves until you click Tidy, unless you turned on Keep it tidy, and even then only new files it's sure about that have sat untouched for 45 seconds |
-| Leave a half-finished mess | The undo record is written before the first file moves, so even a crash or power cut can be undone. If a move fails during a tidy you started, everything already moved goes back |
+| Leave a half-finished mess | The undo record is written before the first file moves, so even a crash or power cut can be undone. If a move fails during a tidy you started, everything already moved goes back. If a file is in use when you undo, the rest go back and you can undo again for that one |
 | Get stuck on a file you're using | Keep it tidy leaves files that are open in another program where they are and tidies the rest |
 | Act on stale information | If a file changed since the scan, DiskMind refuses to move it |
-| Touch what isn't loose | Folders, shortcuts, hidden and system files, and downloads still in progress stay where they are |
+| Touch what isn't loose | Folders, shortcuts, links, hidden and system files, and downloads still in progress stay where they are. So do Outlook, KeePass and virtual machine files, which their apps open by full path |
 | Break Windows or a program | It refuses Windows, Program Files and app-data folders, the top of your Windows drive, program folders and code projects, and keeps every new path short enough for Windows |
 | Download your cloud files | Files that live only in OneDrive are sorted by type without being opened |
-| Send your files anywhere | The models run on your PC, and Find searches on your PC too. DiskMind makes no network requests and has no analytics |
+| Send your files anywhere | The models run on your PC, and Find searches on your PC too. DiskMind makes no network requests and has no analytics, and its window is started so that it can't reach any address but DiskMind's own |
 
 Every tidy is in History with an Undo button. These rules are covered by [the tests](tests/test_core.py), including ones that simulate a crash mid-tidy and a file locked by another program, and every release is tested by installing it, sorting made-up files with the AI, undoing, and uninstalling. DiskMind has also planned every folder on a whole PC, 2.5 million files in 287,000 folders, without one clash or overwrite.
 
@@ -142,6 +143,8 @@ python -m diskmind
 ```
 
 From source, DiskMind runs the original models with PyTorch, downloading them once (about 700 MB). To run the converted ONNX versions instead (no PyTorch needed), unzip `diskmind-models.zip` from the [latest release](https://github.com/Ennyw/diskmind/releases/latest) into `~/.diskmind/models` and `pip install onnxruntime tokenizers`. Without any AI packages DiskMind still works, sorting by file type.
+
+On macOS and Linux, tidying, undo and Find work the same. Space, Apps and reading the words in pictures are only on Windows.
 
 `python -m diskmind shortcut` adds it to the Start Menu and Desktop. To try it on fake files first: `python demo/make_demo.py "C:\Temp\Messy Downloads"`, then *Add another folder* at the bottom of the home screen.
 
@@ -187,6 +190,7 @@ Add `--no-ai` to `plan` or `apply` to sort by file type only. Set `DISKMIND_HOME
 diskmind/
   core.py        planning, safe apply, rollback, undo, history, learning (standard library only)
   ai.py          CLIP + MiniLM on ONNX Runtime or PyTorch, and the classifier that learns from you
+  ocr.py         reads the words inside pictures, with Windows' own text reader
   server.py      local app server on 127.0.0.1: folder watcher, scan queue, Keep it tidy, per-launch token
   window.py      the app window, one copy at a time, shortcuts
   selftest.py    end-to-end check every release runs: AI, tidy, undo
@@ -197,7 +201,7 @@ tests/           safety tests that need no AI models
 docs/video/      the launch film, drawn in code and rendered frame by frame
 ```
 
-The interface only listens on `127.0.0.1`. Each launch makes a random token that every request must carry, so other websites in your browser can't talk to DiskMind, and a strict Content-Security-Policy stops the page loading anything from outside. Releases are built and tested by [GitHub Actions](.github/workflows/release.yml) from this repository.
+The interface only listens on `127.0.0.1`. Each launch makes a random token that every request must carry, so other websites in your browser can't talk to DiskMind, it answers only to this computer's own address, and a strict Content-Security-Policy stops the page loading anything from outside. Releases are built and tested by [GitHub Actions](.github/workflows/release.yml) from this repository.
 
 ```powershell
 python -m unittest discover tests
