@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.8.0 (unreleased)
+
+**Find reads the words inside your pictures.** Search for something that only appears in a screenshot, a
+photographed receipt or a scanned PDF and it turns up, with the words quoted. It uses the text reader built into
+Windows, on your PC, in the languages Windows is set up for.
+
+**Safer tidying and undo**
+- If a new file arrived while you were choosing drawers, your choices could be applied to the wrong file, giving
+  one file another's name. Choices now follow the file itself, and files you haven't seen stay put.
+- Undo carries on past a file that's open in another program, and the rest can be undone later. It used to stop
+  there with no explanation. It also waits for an unplugged drive instead of using itself up.
+- A full disk or power cut at the wrong moment could destroy the undo record. It's now replaced in one step.
+- *Keep it tidy* leaves files alone once you've undone moving them. It used to move them straight back.
+- A long number in a file name, as in `file-1700000000000-1234567890 a.png`, could freeze a scan for minutes.
+- Links stay put, and so do Outlook, KeePass and virtual machine files, because apps open those by their full path.
+- Files a browser or download manager is still filling in are left until they're finished.
+- Space refuses a folder that has an installed app anywhere inside it.
+
+**Safer all round**
+- The libraries that open your pictures and PDFs are up to date. The old ones had many known security holes.
+- DiskMind's window can't reach the internet at all now. The browser engine inside it could contact its maker.
+- A website pointing its own address at your PC can no longer read DiskMind's page or thumbnails.
+- Find forgets what was in a file once the file is gone.
+
+**Also new**
+- Drawers for books, fonts, emails, calendars, torrents, disk images and CAD drawings, and many more file types in the
+  existing ones, camera raw photos included (#2).
+- The Space map works from the keyboard: Tab to it, arrows to move, Enter to go inside, Backspace to go up (#3).
+- From source, tidying and Find run on macOS and Linux, and the tests run on both (#5).
+- DiskMind says so when the AI isn't running. The newest `tokenizers` package had been turning it off silently for
+  people running from source; both old and new versions work now.
+- Thumbnails no longer show the wrong picture after a rescan, and a stray "null" is gone from Space.
+
 ## 1.7.2 (2026-12-24)
 
 - The installer adds a Desktop shortcut unless you untick it, and shows DiskMind's own icon.

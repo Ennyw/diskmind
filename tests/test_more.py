@@ -351,13 +351,67 @@ class Indexing(unittest.TestCase):
         keep = write(os.path.join(tmp, "Downloads", "keep.pdf"))
         st = os.stat(keep)
         labels = {keep: [st.st_size, st.st_mtime, "Kept"], os.path.join(tmp, "gone.pdf"): [1, 1, "Private words from a deleted letter"]}
-        with mock.patch.multiple(find.Index, files=[], emb=None, labels=labels, pics={}, img=None, has_img=None, seen={}), \
+        with mock.patch.multiple(find.Index, files=[], emb=None, labels=labels, words={}, pics={}, img=None, has_img=None, seen={}, built=1.0), \
                 mock.patch.object(find, "INDEX", os.path.join(tmp, "find")), mock.patch.dict("sys.modules", {"diskmind.ai": None}):
             find.build([os.path.join(tmp, "Downloads")])
         with open(os.path.join(tmp, "find.json"), encoding="utf-8") as f:
             saved = f.read()
         self.assertIn("Kept", saved)
         self.assertNotIn("deleted letter", saved)
+
+
+class WordsInPictures(unittest.TestCase):
+    """Find reads the text inside screenshots and scans; a stand-in does the reading, as Windows does in the app"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="diskmind-ocr-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = os.path.join(self.tmp, "Pictures")
+        self.shot = write(os.path.join(self.root, "Screenshot 1.png"))
+        write(os.path.join(self.root, "beach.jpg"))
+        self.read = []
+
+        def read_file(path):
+            self.read.append(os.path.basename(path))
+            return "Lloyds Bank\nYour overdraft fee of 35.00 is due" if path == self.shot else ""
+        from diskmind import ocr
+        for p in (mock.patch.multiple(find.Index, files=[], emb=None, labels={}, words={}, pics={}, img=None, has_img=None, seen={}, built=0.0),
+                  mock.patch.object(find, "INDEX", os.path.join(self.tmp, "find")), mock.patch.dict("sys.modules", {"diskmind.ai": None}),
+                  mock.patch.object(ocr, "available", lambda: True), mock.patch.object(ocr, "read_file", read_file)):
+            p.start()
+            self.addCleanup(p.stop)
+        find.build([self.root])
+
+    def test_words_only_inside_a_screenshot_find_it(self):
+        self.assertEqual(find.search("overdraft"), [])
+        self.assertEqual(find.read_pictures(), 0)
+        got = find.search("overdraft fee")
+        self.assertEqual([r["name"] for r in got], ["Screenshot 1.png"])
+        self.assertIn("overdraft fee of 35", got[0]["why"])
+
+    def test_each_picture_is_read_once_even_after_a_restart(self):
+        self.assertEqual(find.read_pictures(1), 1)
+        self.assertEqual(find.read_pictures(1), 0)
+        find.Index.words, find.Index.files, find.Index.built = {}, [], 0.0
+        find.build([self.root])
+        self.assertEqual(find.read_pictures(), 0)
+        self.assertEqual(sorted(self.read), ["Screenshot 1.png", "beach.jpg"])
+        self.assertEqual(len(find.search("overdraft")), 1)
+        write(self.shot, 50)                                     # changed: read again
+        find.build([self.root])
+        find.read_pictures()
+        self.assertEqual(len(self.read), 3)
+
+    def test_the_real_reader(self):
+        from diskmind import ocr
+        mock.patch.stopall()
+        ocr._tried = False
+        if ocr.engine() is None:
+            self.skipTest("this computer has no text reader")
+        from PIL import Image, ImageDraw
+        im = Image.new("RGB", (900, 200), (255, 255, 255))
+        ImageDraw.Draw(im).text((40, 60), "Overdraft 4471", fill=(0, 0, 0), font_size=60)
+        self.assertIn("4471", ocr.read(im))
 
 
 class LocalServer(unittest.TestCase):

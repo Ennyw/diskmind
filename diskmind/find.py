@@ -4,6 +4,7 @@ DiskMind moves people's things, so it should be the easiest way to find them aga
 place it looks after (drawers included) at once, using what it knows about each file:
 - its name now, and the name it had before DiskMind tidied it ("download (3).png")
 - what the AI saw in it ("Looks like a cat character"), and for documents, their title and opening lines
+- the words inside screenshots, photos and scanned PDFs (see ocr.py)
 - where it is, what kind of file it is, and roughly when it arrived ("last week", "March", "2023")
 
 Matching is words plus meaning: the small text model that reads documents (MiniLM) compares what you
@@ -55,6 +56,7 @@ class Index:
     files = []                   # {"path", "name", "where", "size", "mtime", "kind", "label", "was", "moved"}
     emb = None                   # float16 [n, 384], or None without the AI
     labels = {}                  # path -> [size, mtime, label] for files the AI looked at
+    words = {}                   # path -> [size, mtime, the words in the picture] for pictures and scans that were read
     pics = {}                    # path -> (size, mtime, CLIP embedding) for images, kept between runs
     img = None                   # float16 [n, 512] CLIP embedding per file (zeros for non-images), or None
     bank = None                  # CLIP embeddings of everyday descriptions, to judge a match against
@@ -108,6 +110,54 @@ def _walk(root, depth=0):
             yield e, st
 
 
+def _fresh(got, f):
+    """True when what was remembered about a file is still about this version of it"""
+    return bool(got) and got[0] == f["size"] and abs(got[1] - f["mtime"]) < 1
+
+
+def _plain(text):
+    return re.sub(r"[\s_\-.()\[\],;|]+", " ", text).strip()
+
+
+def _readable(f):
+    """a file whose words only a reader can get at: a picture, or a PDF that turned out to hold no text"""
+    if f["cloud"]:
+        return False
+    low = f["name"].lower()
+    if f["kind"] == "Images":
+        return not low.endswith((".gif", ".svg", ".ico", ".jxl", *core.RAW))
+    got = Index.labels.get(f["path"])
+    return low.endswith(".pdf") and _fresh(got, f) and not got[2]
+
+
+def read_pictures(most=25):
+    """read the words in the next few pictures and scans that haven't been read, newest first; returns how many are
+    left. Called again and again in the background, so a big library fills in while the rest of Find works."""
+    from . import ocr
+    if not ocr.available():
+        return 0
+    with Index.lock:
+        files = Index.files
+    todo = sorted((f for f in files if _readable(f) and not _fresh(Index.words.get(f["path"]), f)), key=lambda f: -f["mtime"])
+    for f in todo[:most]:
+        text = ocr.read_file(f["path"])
+        Index.words[f["path"]] = [f["size"], f["mtime"], text]        # nothing in it is remembered too, so it's read once
+        f["words"] = _plain(text)
+    if todo:
+        _save_words(done=len(todo) <= most)
+    return max(0, len(todo) - most)
+
+
+_saved = 0.0
+
+
+def _save_words(done):
+    global _saved
+    if done or time.time() - _saved > 60:         # the file can be large: not after every few pictures
+        _save_cache()
+        _saved = time.time()
+
+
 def _text(f):
     words = re.sub(r"[_\-.()\[\]]+", " ", os.path.splitext(f["name"])[0])
     bits = [words, f["kind"] or ""]
@@ -124,7 +174,7 @@ def _load_cache():
         d = core.read_json(INDEX + ".json") or {}
     except (OSError, ValueError):
         d = {}
-    Index.labels = d.get("labels", {})
+    Index.labels, Index.words = d.get("labels", {}), d.get("words", {})
     try:
         if np is None:
             raise OSError("numpy isn't installed")
@@ -137,7 +187,7 @@ def _load_cache():
 def _save_cache():
     try:
         os.makedirs(core.HOME, exist_ok=True)
-        core.write_json(INDEX + ".json", {"labels": Index.labels})
+        core.write_json(INDEX + ".json", {"labels": Index.labels, "words": Index.words})
         if not Index.pics:                       # nothing left to remember: don't keep old pictures' details around
             if os.path.exists(INDEX + "-pics.npz"):
                 os.remove(INDEX + "-pics.npz")
@@ -157,7 +207,7 @@ def build(places):
             return
         Index.building = True
     try:
-        if not Index.labels:
+        if not Index.built:
             _load_cache()
         names = _history_names()
         files = []
@@ -172,6 +222,9 @@ def build(places):
                               "cloud": core.cloud_only(st), "was": h.get("was"), "moved": h.get("moved"), "label": h.get("why")})
                 if len(files) >= MAX_FILES:
                     break
+        for f in files:
+            got = Index.words.get(f["path"])
+            f["words"] = _plain(got[2]) if _fresh(got, f) else ""
         Index.total, Index.done = len(files), 0
         if not Index.files:                      # first time: names are searchable straight away
             with Index.lock:
@@ -188,6 +241,7 @@ def build(places):
                     img[i], has[i] = got[2], True
         keep = {f["path"] for f in files}                 # forget files that are gone, and what they said
         Index.labels = {p: v for p, v in Index.labels.items() if p in keep}
+        Index.words = {p: v for p, v in Index.words.items() if p in keep}
         Index.pics = {p: v for p, v in Index.pics.items() if p in keep}
         with Index.lock:
             Index.files, Index.emb, Index.img, Index.has_img, Index.built = files, emb, img, has, time.time()
@@ -216,7 +270,7 @@ def _label(files):
         if ai and f["kind"] == "Images" and not f["name"].lower().endswith((".gif", ".svg", ".ico", ".jxl", *core.RAW)):
             if not fresh_pic:
                 todo_img.append(f)                   # every picture gets an embedding, so words can find it
-        elif ai and f["kind"] == "Documents" and not f["label"]:
+        elif ai and f["kind"] == "Documents" and not f["label"] and not _fresh(got, f):
             todo_doc.append(f)
     if not ai:
         return
@@ -325,9 +379,10 @@ def search(q, limit=24):
     out = []
     for i, f in enumerate(files):
         own = " " + re.sub(r"[_\-.()\[\],]+", " ", " ".join(x for x in (f["name"], f.get("was") or "", f.get("label") or "") if x).lower()) + " "
+        inside = f" {f.get('words') or ''} ".lower()
         where = " " + re.sub(r"[_\-.()\[\]]+", " ", f["where"].lower()) + " "
         hit = lambda t, s: bool(re.search(rf"(?<![a-z0-9]){re.escape(t)}(s|es)?(?![a-z0-9])", s)) if len(t) <= 4 else t in s  # "car" isn't "cardano"
-        kw = sum(1 if hit(t, own) else 0.5 if hit(t, where) else 0 for t in terms) / len(terms) if terms else 0
+        kw = sum(1 if hit(t, own) or hit(t, inside) else 0.5 if hit(t, where) else 0 for t in terms) / len(terms) if terms else 0
         s = 0.6 * kw
         if sem is not None:
             s += 0.5 * max(0.0, (float(sem[i]) - 0.2) / 0.5)
@@ -358,11 +413,25 @@ def search(q, limit=24):
             why.append("The picture matches what you typed")
         if f.get("was") and f["was"] != f["name"]:
             why.append(f"Was called {f['was']}" + (f", tidied {_ago(f['moved'])}" if f.get("moved") else ""))
+        said = _quote(f.get("words"), terms)
+        if said:
+            why.append(f"It says “{said}”")
         if f.get("label"):
             why.append(f["label"][:120])
         res.append({"path": f["path"], "name": f["name"], "where": f["where"].replace(os.sep, " › "), "size": f["size"],
                     "mtime": f["mtime"], "kind": f["kind"], "open": f["kind"] in OPENS, "why": ". ".join(why), "score": round(s, 3)})
     return res
+
+
+def _quote(words, terms):
+    """the few words around the first match inside a picture, to show why it was found"""
+    at = [m.start() for m in (re.search(rf"(?<![a-z0-9]){re.escape(t)}", (words or "").lower()) for t in terms) if m]
+    if not at:
+        return ""
+    a = max(0, min(at) - 30)
+    a = words.find(" ", a) + 1 if a else 0
+    b = a + 90
+    return ("… " if a else "") + (words[a:b].rsplit(" ", 1)[0] + " …" if len(words) > b else words[a:])
 
 
 PIC_MIN = 0.12

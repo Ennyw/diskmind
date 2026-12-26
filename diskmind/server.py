@@ -415,6 +415,10 @@ def finder():
             if sig != last or asked or time.time() - find.Index.built > REINDEX:
                 find.build(paths)
                 last = sig
+            while find.read_pictures() and not _find_due.is_set():      # a few at a time, giving way to new files
+                time.sleep(0.2)
+                if any(f["status"] == "scanning" for f in list(Desk.folders.values())):
+                    time.sleep(5)
         except Exception:
             pass
 

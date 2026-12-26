@@ -1001,7 +1001,7 @@ function renderPick(n) {
       r.dir && r.open ? h("button", { type: "button", class: "btn primary", onclick: () => { S.spaceSel = null; loadSpace(r.path); } }, "Go inside", ic("enter")) : null,
       h("button", { type: "button", class: "btn ghost", onclick: () => reveal2(r.path) }, ic("folder"), "Show in folder"),
       r.why ? null : h("button", { type: "button", class: "btn ghost danger", disabled: r.why === undefined ? true : null, onclick: () => recycle(r) }, ic("trash"), "Delete")),
-    r.why ? h("p", { class: "note why3" }, r.why) : null);
+    ...(r.why ? [h("p", { class: "note why3" }, r.why)] : []));
 }
 
 async function recycle(r) {
