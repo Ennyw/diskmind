@@ -581,6 +581,19 @@ class SkyMap(unittest.TestCase):
         self.assertEqual({g["n"] for g in s["groups"]}, {30})
         self.assertTrue(all(abs(x[k]) <= 1.0001 for x in s["stars"] for k in "xy"))
 
+    def test_each_group_gets_a_figure_that_joins_only_its_own_stars(self):
+        self.sky.build()
+        s = self.sky.state()
+        kind = [x["name"].split()[0] for x in s["stars"]]
+        for g in s["groups"]:
+            ends = {i for line in g["lines"] for i in line}
+            self.assertEqual({kind[i] for i in ends}, {g["name"].lower()})
+            self.assertEqual(len(g["lines"]), len(ends) - 1)        # joined up, with no loops
+            self.assertTrue(4 <= len(ends) <= 11)
+            self.assertEqual({s["groups"][s["stars"][i]["g"]]["name"] for i in ends}, {g["name"]})
+        same = self.np.zeros((5, 2))
+        self.assertEqual(self.sky._constellation(same, range(5)), [])
+
     def test_the_same_files_always_make_the_same_sky(self):
         x = self.emb.astype(self.np.float32)
         a = self.sky._place(x)

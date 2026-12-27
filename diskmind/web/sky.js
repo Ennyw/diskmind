@@ -31,7 +31,7 @@ function openSky(d) {
   const sub = h("p", {}, d.left_out ? `The newest ${d.stars.length.toLocaleString()}. ${d.left_out.toLocaleString()} older ones aren't shown.` : "Search to light one up. Scroll to fly closer.");
   const box = h("div", { class: "skyv" }, cv, names, h("div", { class: "sky-head" }, title, sub), card,
     h("div", { class: "sky-foot" },
-      h("button", { type: "button", onclick: skyReplay }, "Watch it fill up"), h("button", { type: "button", onclick: () => skyFly(0, 0, 1) }, "See it all"),
+      h("button", { type: "button", onclick: skyReplay }, "Watch it fill up"), h("button", { type: "button", onclick: () => skyFly(0, 0, 1) }, "See it all"), h("button", { type: "button", onclick: skyKeep }, "Save as wallpaper"),
       h("div", { class: "sky-key" }, kinds.map((k) => { const dot = h("i"); dot.style.background = skyColor(k); return h("span", {}, dot, SKY_WORD[k] || "Everything else"); }))));
   $("main").replaceChildren(box);
   const r = rand("sky");
@@ -39,6 +39,7 @@ function openSky(d) {
     until: Infinity, born: performance.now(), stars: d.stars.map((s) => ({ ...s, r: 1.5 + Math.min(2.6, Math.log10(Math.max(1, s.size)) / 3), ph: r() * 7 })),
     order: null, dust: Array.from({ length: 240 }, () => [r(), r(), r() * .8 + .2]), sprite: {} };
   for (const k of [...kinds, "lit"]) K.sprite[k] = skySprite(k === "lit" ? "#ffffff" : skyColor(k));
+  K.lines = d.groups.flatMap((g) => g.lines || []);
   K.labels = d.groups.map((g) => { const b = h("button", { type: "button", "aria-label": `${g.name}, ${plural(g.n, "file")}`, onclick: () => skyFly(g.x, g.y, 4.2) }, g.name); names.append(b); return { ...g, b }; });
   skyHands(cv);
   requestAnimationFrame(skyDraw);
@@ -57,6 +58,66 @@ function skyAt(s) {
   const w = K.cv.clientWidth, h2 = K.cv.clientHeight;
   return [w / 2 + (s.x - K.x) * K.z * w * .42, h2 / 2 + 12 + (s.y - K.y) * K.z * h2 * .37];
 }
+// each named group is a constellation: thin lines between a few of its stars, stopping short of the stars themselves
+function skyLines(g, at, scale) {
+  g.strokeStyle = "rgba(214,222,255,.34)"; g.lineWidth = 1.1 * scale; g.beginPath();
+  for (const [a, b] of K.lines) {
+    const [x1, y1] = at(K.stars[a]), [x2, y2] = at(K.stars[b]), d = Math.hypot(x2 - x1, y2 - y1), gap = 7 * scale;
+    if (d < gap * 2.5) continue;
+    const u = gap / d;
+    g.moveTo(x1 + (x2 - x1) * u, y1 + (y2 - y1) * u); g.lineTo(x2 - (x2 - x1) * u, y2 - (y2 - y1) * u);
+  }
+  g.stroke();
+}
+
+// Your sky, the size of your screen, to put behind your desktop. Stars and lines only: nobody looking at it learns a file name.
+function skyPicture(w, ht) {
+  const c = document.createElement("canvas"); c.width = w; c.height = ht;
+  const g = c.getContext("2d"), u = Math.min(w / 1280, ht / 720), r = rand("wallpaper");
+  const back = g.createLinearGradient(0, 0, w * .35, ht);
+  back.addColorStop(0, "#0a0913"); back.addColorStop(.6, "#14112a"); back.addColorStop(1, "#241a35");
+  g.fillStyle = back; g.fillRect(0, 0, w, ht);
+  // on the wall each figure is opened out, as far as its neighbours allow, so its shape can be seen from across the room
+  const mid = K.labels.map((L) => [w / 2 + L.x * w * .41, ht / 2 + L.y * ht * .37]);
+  const home = mid.map((m) => [...m]), room = Math.min(230 * u, Math.sqrt(w * ht / Math.max(1, mid.length)) * .72);
+  for (let k = 0; k < 160; k++) for (let i = 0; i < mid.length; i++) {          // and nudged apart where groups crowd each other
+    for (let j = 0; j < i; j++) {
+      const dx = mid[i][0] - mid[j][0] || .1, dy = (mid[i][1] - mid[j][1]) * 1.35, d = Math.hypot(dx, dy) || .1, push = (room - d) / d * .25;
+      if (push > 0) { mid[i][0] += dx * push; mid[j][0] -= dx * push; mid[i][1] += dy * push; mid[j][1] -= dy * push; }
+    }
+    mid[i][0] = Math.max(130 * u, Math.min(w - 130 * u, mid[i][0])); mid[i][1] = Math.max(95 * u, Math.min(ht - 95 * u, mid[i][1]));
+  }
+  const flat = (s) => [w / 2 + s.x * w * .41, ht / 2 + s.y * ht * .37], reach = mid.map(() => 1);
+  for (const s of K.stars) if (s.g >= 0) { const [x, y] = flat(s); reach[s.g] = Math.max(reach[s.g], Math.hypot(x - home[s.g][0], y - home[s.g][1])); }
+  const open = mid.map(([x, y], i) => {
+    const next = Math.min(125 * u, ...mid.filter((_, j) => j !== i).map((m) => Math.hypot(m[0] - x, m[1] - y) * .46));
+    return Math.max(1, Math.min(14, next / reach[i]));
+  });
+  const at = (s) => { const [x, y] = flat(s); if (!(s.g >= 0)) return [x, y]; const [a, b] = mid[s.g], [p, q] = home[s.g]; return [a + (x - p) * open[s.g], b + (y - q) * open[s.g]]; };
+  const main = new Set(K.lines.flat()), hue = K.labels.map((_, i) => { const n = {}; for (const s of K.stars) if (s.g === i) n[s.kind] = (n[s.kind] || 0) + 1; return skyColor(Object.keys(n).sort((a, b) => n[b] - n[a])[0]); });
+  g.globalCompositeOperation = "lighter";
+  mid.forEach(([x, y], i) => {
+    const size = 230 * u, f = g.createRadialGradient(x, y, 0, x, y, size); f.addColorStop(0, hue[i] + "17"); f.addColorStop(.5, hue[i] + "09"); f.addColorStop(1, hue[i] + "00");
+    g.fillStyle = f; g.fillRect(x - size, y - size, size * 2, size * 2);
+  });
+  for (let i = 0; i < 1800; i++) { const b = r() ** 3; g.globalAlpha = .12 + b * .6; g.fillStyle = "#dfe6ff"; const q = (.7 + b * 1.2) * u; g.fillRect(r() * w, r() * ht, q, q); }
+  g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; skyLines(g, at, u * 1.15); g.globalCompositeOperation = "lighter";
+  K.stars.forEach((s, i) => {
+    const [x, y] = at(s), q = (main.has(i) ? 10 + Math.min(2.6, s.r) * 3.4 : 3 + Math.min(2.6, s.r) * 1.6) * u;
+    g.globalAlpha = main.has(i) || !(s.g >= 0) ? 1 : .5; g.drawImage(K.sprite[SKY_COLOR[s.kind] ? s.kind : "Other"], x - q / 2, y - q / 2, q, q);
+  });
+  return c;
+}
+function skyKeep() {
+  const d = Math.max(1, devicePixelRatio || 1), big = Math.max(1, 1920 / (screen.width * d));
+  skyPicture(Math.round(screen.width * d * big), Math.round(screen.height * d * big)).toBlob((b) => {
+    if (!b) return fail(new Error("Couldn't draw the wallpaper."));
+    const a = h("a", { href: URL.createObjectURL(b), download: "My sky.png" }); document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    if (K) K.sub.textContent = "Saved to your downloads. It's only stars: no file names.";
+  }, "image/png");
+}
+
 function skyFly(x, y, z) { K.to = { x, y, z }; K.pick = -1; if (REDUCED) Object.assign(K, K.to, { to: null }); }
 
 function skyDraw(now) {
@@ -75,6 +136,10 @@ function skyDraw(now) {
   if (K.replay) skyTick(now);
   // opening: the stars rush out from the middle to their places
   const open = REDUCED ? 1 : Math.min(1, (now - K.born) / 1500), ease = 1 - (1 - open) ** 4;
+  if (open === 1 && !K.replay) {
+    g.globalAlpha = Math.min(1, (now - K.born - 1500) / 900) * (K.lit ? .25 : 1);
+    skyLines(g, skyAt, 1);
+  }
   g.globalCompositeOperation = "lighter";
   const grow = Math.min(2.3, .8 + K.z * .22);
   K.stars.forEach((s, i) => {

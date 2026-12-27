@@ -150,6 +150,27 @@ def _name(groups, files):
     return out
 
 
+def _constellation(p, idx):
+    """a figure for a group, as pairs of stars to join: a few well-spread ones, linked by the shortest lines that reach them all"""
+    want = min(len(p), 4 + int(len(p) ** .5))
+    far, some = ((p - p.mean(0)) ** 2).sum(1), []
+    some.append(int(far.argmax()))
+    d = ((p - p[some[0]]) ** 2).sum(1)
+    while len(some) < min(want, 11):
+        k = int(d.argmax())
+        if d[k] <= 0:                               # the rest sit exactly on top of these
+            break
+        some.append(k)
+        d = np.minimum(d, ((p - p[k]) ** 2).sum(1))
+    lines, inside, out = [], some[:1], some[1:]
+    while out:
+        gap = ((p[inside][:, None] - p[out][None]) ** 2).sum(2)
+        a, b = np.unravel_index(int(gap.argmin()), gap.shape)
+        lines.append([int(idx[inside[a]]), int(idx[out[b]])])
+        inside.append(out.pop(int(b)))
+    return lines
+
+
 def build():
     """lay out the files Find knows about; does nothing if that's already done"""
     with find.Index.lock:
@@ -171,7 +192,10 @@ def build():
         stars = [{"path": f["path"], "name": f["name"], "where": f["where"].replace(os.sep, " › "), "kind": f["kind"],
                   "size": f["size"], "mtime": f["mtime"], "x": round(float(a), 4), "y": round(float(b), 4)} for f, (a, b) in zip(fs, y)]
         groups = [{"name": w, "x": round(float(y[i][:, 0].mean()), 4), "y": round(float(y[i][:, 1].mean()), 4),
-                   "top": round(float(y[i][:, 1].min()), 4), "n": len(i)} for w, i in named]
+                   "top": round(float(y[i][:, 1].min()), 4), "n": len(i), "lines": _constellation(y[i], i)} for w, i in named]
+        for n, (_, idx) in enumerate(named):
+            for i in idx:
+                stars[i]["g"] = n
         with Sky.lock:
             Sky.stars, Sky.groups, Sky.left_out, Sky.built = stars, groups, len(files) - len(fs), built
     finally:

@@ -6,6 +6,8 @@
 after what they share. Type in the search box and the matches light up where they are. Click a star to see the file, or
 press *Watch it fill up* to see your files arrive in the order you got them. It uses what Find already knows, so it's
 ready in seconds, works offline and moves nothing.
+Each group is drawn as a constellation, and *Save as wallpaper* turns your sky into a picture for your desktop, with no
+file names on it.
 
 ## 1.8.0 (2026-12-26)
 
