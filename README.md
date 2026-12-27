@@ -53,6 +53,10 @@ Your Downloads folder is a pile because sorting it is boring, and file-type rule
 
 Folders tell you where a file is. Sky shows you what your files are about. DiskMind already reads each file to make search work, and Sky lays that out as a map: recipes in one place, bank letters in another, beach photos in a third, whatever folder they're in. Every file name in the picture is made up.
 
+Each group is a constellation. *Save as wallpaper* gives you the whole sky the size of your screen, stars and lines only, so nobody learns a file name from it.
+
+![A wallpaper made from the same files: blue, yellow, pink and orange constellations on a night sky](docs/wallpaper.jpg)
+
 ## How the AI works
 
 ```mermaid
