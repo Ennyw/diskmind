@@ -1,7 +1,7 @@
 # What the Windows app ships with. No PyTorch: the models run on ONNX Runtime.
 onnxruntime==1.32.0
 tokenizers==1.0.1
-numpy==2.5.5
+numpy==2.6.0
 pillow==13.0.0
 pillow-heif==1.9.0
 pypdf==7.4.2
